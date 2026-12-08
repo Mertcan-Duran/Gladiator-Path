@@ -96,6 +96,8 @@ export class CombatSimulation {
       aiAggro: aggroTrait,
       aiBlock: blockTrait,
       targetId: null,
+      retreatTime: 0,
+      lastStandTriggered: false,
       stepDistAccum: 0,
       damageDealt: 0,
       killsThisMatch: 0,
@@ -289,9 +291,16 @@ export class CombatSimulation {
 
     const cmd = u.order?.command || this._pickAutonomousCommand(u, foes, allies);
 
-    // Stamina regen
-    const regenRate = cmd === 'defend' || cmd === 'retreat' ? 14 : cmd === 'hold' ? 10 : 6.5;
-    u.stamina = Math.min(u.maxStamina, u.stamina + regenRate * dt);
+    // Track retreat exhaustion vs recovery
+    if (cmd === 'retreat') {
+      u.retreatTime += dt;
+    } else {
+      u.retreatTime = Math.max(0, u.retreatTime - dt * 0.7);
+    }
+
+    // Stamina regen (sprinting retreat drains stamina instead of giving infinite escape)
+    const regenRate = cmd === 'defend' ? 14 : cmd === 'hold' ? 10 : cmd === 'retreat' ? -9 : 6.5;
+    u.stamina = Math.max(0, Math.min(u.maxStamina, u.stamina + regenRate * dt));
 
     // Pick target foe
     let target = null;
@@ -332,16 +341,27 @@ export class CombatSimulation {
     let goalY = u.y;
     let wantsAttack = false;
 
+    const ovalDist = Math.hypot((u.x - ARENA_CX) / (ARENA_RX - 22), (u.y - ARENA_CY) / (ARENA_RY - 20));
+    const nearestFoe = [...foes].sort((a, b) => Math.hypot(a.x - u.x, a.y - u.y) - Math.hypot(b.x - u.x, b.y - u.y))[0];
+    const nearestDist = nearestFoe ? Math.hypot(nearestFoe.x - u.x, nearestFoe.y - u.y) : 999;
+
     if (cmd === 'retreat') {
-      moveSpeed *= 1.18;
-      const nearest = [...foes].sort((a, b) => Math.hypot(a.x - u.x, a.y - u.y) - Math.hypot(b.x - u.x, b.y - u.y))[0];
-      const dx = u.x - nearest.x;
-      const dy = u.y - nearest.y;
-      const len = Math.hypot(dx, dy) || 1;
-      goalX = u.x + (dx / len) * 140;
-      goalY = u.y + (dy / len) * 140;
-      u.facing = Math.atan2(nearest.y - u.y, nearest.x - u.x);
-      if (this.time % 2 < dt) this.crowdFavor = Math.max(0, this.crowdFavor - 1);
+      if (ovalDist > 0.78 && nearestDist < 78) {
+        // Cornered against the stone podium wall — raise guard and fight back instead of sliding infinitely
+        u.facing = Math.atan2(nearestFoe.y - u.y, nearestFoe.x - u.x);
+        if (u.shieldRaiseTimer <= 0) u.shieldRaiseTimer = 0.35;
+        wantsAttack = nearestDist <= u.source.weapon.range + 8 && u.attackCooldown <= 0;
+      } else {
+        const hasSprint = u.stamina > 25 && u.retreatTime < 2.8;
+        moveSpeed *= hasSprint ? 1.02 : 0.76;
+        const dx = u.x - nearestFoe.x;
+        const dy = u.y - nearestFoe.y;
+        const len = Math.hypot(dx, dy) || 1;
+        goalX = u.x + (dx / len) * 140;
+        goalY = u.y + (dy / len) * 140;
+        u.facing = Math.atan2(nearestFoe.y - u.y, nearestFoe.x - u.x);
+        if (this.time % 2 < dt) this.crowdFavor = Math.max(0, this.crowdFavor - 1);
+      }
     } else if (cmd === 'protect') {
       const ward = allies.find((a) => a.id === u.order?.targetId)
         || [...allies].sort((a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp))[0];
@@ -373,26 +393,31 @@ export class CombatSimulation {
       }
     } else if (cmd === 'defend' && target) {
       const dist = Math.hypot(target.x - u.x, target.y - u.y);
-      const desired = u.source.weapon.range + 14;
+      const desired = u.source.weapon.range + 12;
       u.facing = Math.atan2(target.y - u.y, target.x - u.x);
       if (dist > desired + 12) {
         goalX = target.x;
         goalY = target.y;
-      } else if (dist < desired - 12) {
+      } else if (dist < desired - 12 && ovalDist < 0.78) {
         goalX = u.x - Math.cos(u.facing) * 60;
         goalY = u.y - Math.sin(u.facing) * 60;
       }
-      wantsAttack = dist <= u.source.weapon.range + 8 && u.attackCooldown <= -0.25;
+      wantsAttack = dist <= u.source.weapon.range + 8 && u.attackCooldown <= -0.18;
       if (u.shieldRaiseTimer <= 0) u.shieldRaiseTimer = 0.35;
     } else if (target) {
-      // attack, focus, finish
-      if (cmd === 'finish') moveSpeed *= 1.15;
+      // attack, focus, finish — flank/surround + intercept moving foes
+      if (cmd === 'finish') moveSpeed *= 1.16;
+      const targetSpeed = Math.hypot(target.vx, target.vy);
+      if (targetSpeed > 25) moveSpeed *= 1.14; // Pursuit surge to catch runners
+
       const dist = Math.hypot(target.x - u.x, target.y - u.y);
       u.facing = Math.atan2(target.y - u.y, target.x - u.x);
-      if (dist > u.source.weapon.range - 4) {
-        goalX = target.x;
-        goalY = target.y;
-      } else {
+      if (dist > u.source.weapon.range - 2) {
+        const slotGoal = this._computeAttackGoal(u, target, allies);
+        goalX = slotGoal.x;
+        goalY = slotGoal.y;
+      }
+      if (dist <= u.source.weapon.range + 8) {
         wantsAttack = true;
       }
     }
@@ -426,12 +451,59 @@ export class CombatSimulation {
     }
   }
 
+  _computeAttackGoal(u, target, allies) {
+    // Lead moving targets so pursuers cut off their escape path
+    const targetSpd = Math.hypot(target.vx, target.vy);
+    const leadT = targetSpd > 25 ? 0.38 : 0;
+    const baseX = target.x + target.vx * leadT;
+    const baseY = target.y + target.vy * leadT;
+
+    // Deterministic surround slot around target when multiple allies engage the same foe
+    const mob = [u, ...allies.filter((a) => a.targetId === target.id || allies.length <= 2)]
+      .sort((a, b) => a.id.localeCompare(b.id));
+    if (mob.length <= 1) {
+      return { x: baseX, y: baseY };
+    }
+
+    const idx = mob.findIndex((m) => m.id === u.id);
+    const baseAngle = targetSpd > 25
+      ? Math.atan2(target.vy, target.vx) // Slot 0 cuts directly ahead of runner's path!
+      : Math.atan2(u.y - target.y, u.x - target.x);
+    const angleOffset = (idx / mob.length) * Math.PI * 2;
+    const ang = baseAngle + angleOffset;
+    const desiredDist = Math.max(24, u.source.weapon.range - 8);
+
+    let gx = baseX + Math.cos(ang) * desiredDist;
+    let gy = baseY + Math.sin(ang) * desiredDist;
+
+    // Clamp goal inside arena oval
+    const nx = (gx - ARENA_CX) / (ARENA_RX - 24);
+    const ny = (gy - ARENA_CY) / (ARENA_RY - 22);
+    const mag = Math.hypot(nx, ny);
+    if (mag > 1) {
+      gx = ARENA_CX + (nx / mag) * (ARENA_RX - 24);
+      gy = ARENA_CY + (ny / mag) * (ARENA_RY - 22);
+    }
+    return { x: gx, y: gy };
+  }
+
   _pickAutonomousCommand(u, foes, allies) {
     const hpPct = u.hp / Math.max(1, u.maxHp);
     const g = u.source;
-    // Cowardly / Cautious retreat check
+    const ovalDist = Math.hypot((u.x - ARENA_CX) / (ARENA_RX - 22), (u.y - ARENA_CY) / (ARENA_RY - 20));
+    const nearestDist = Math.min(...foes.map((f) => Math.hypot(f.x - u.x, f.y - u.y)));
+    const isCorneredOrLast = allies.length === 0 || (ovalDist > 0.78 && nearestDist < 120);
+
+    // Cowardly / Cautious retreat check — disabled when last fighter or cornered so battles never circle endlessly
     const retreatThresh = g.traits.includes('cowardly') ? 0.34 : g.traits.includes('cautious') ? 0.22 : 0.08;
     if (hpPct < retreatThresh && !g.traits.includes('bloodthirsty') && !g.traits.includes('brave')) {
+      if (isCorneredOrLast) {
+        if (!u.lastStandTriggered) {
+          u.lastStandTriggered = true;
+          u.speechBubble = { text: t('lastStandBark'), color: '#f2be5c', timer: 2.2 };
+        }
+        return g.traits.includes('cowardly') ? 'defend' : 'attack';
+      }
       return 'retreat';
     }
     // Friend rescue check
