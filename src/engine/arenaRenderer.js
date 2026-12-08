@@ -1,0 +1,622 @@
+/**
+ * High-craft 2.5D HTML5 Canvas renderer for:
+ *  1) Roman Amphitheater live combat (stone tiers, animated crowd, banners, sand, blood,
+ *     articulated gladiators, weapon swings, shields, nets, overhead HUD & speech bubbles)
+ *  2) Ludus Courtyard live backdrop (portico, sand pit, palus training posts, braziers, squad)
+ */
+import { ARENA_W, ARENA_H, ARENA_CX, ARENA_CY, ARENA_RX, ARENA_RY } from './combatSim.js';
+import { getCommandLabel } from './obedience.js';
+import { getLang } from '../data/i18n.js';
+
+let cachedBackdrop = null;
+
+function buildArenaBackdrop() {
+  const off = document.createElement('canvas');
+  off.width = ARENA_W;
+  off.height = ARENA_H;
+  const ctx = off.getContext('2d');
+
+  // Deep obsidian-night / dusk Roman sky & upper colonnade shadow
+  const bgGrad = ctx.createLinearGradient(0, 0, 0, ARENA_H);
+  bgGrad.addColorStop(0, '#120c0a');
+  bgGrad.addColorStop(0.35, '#211713');
+  bgGrad.addColorStop(1, '#100a08');
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, ARENA_W, ARENA_H);
+
+  // Outer tiered stone seating rings
+  for (let ring = 4; ring >= 1; ring--) {
+    ctx.beginPath();
+    ctx.ellipse(ARENA_CX, ARENA_CY - 8, ARENA_RX + ring * 34, ARENA_RY + ring * 24, 0, 0, Math.PI * 2);
+    ctx.fillStyle = ring % 2 === 0 ? '#271e19' : '#1e1612';
+    ctx.fill();
+    ctx.strokeStyle = '#3d2d22';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
+  // Arched vomitoria gates (North, West, East)
+  const gates = [
+    { x: ARENA_CX, y: ARENA_CY - ARENA_RY - 22, w: 66, h: 32 },
+    { x: ARENA_CX - ARENA_RX - 14, y: ARENA_CY, w: 28, h: 64 },
+    { x: ARENA_CX + ARENA_RX + 14, y: ARENA_CY, w: 28, h: 64 },
+  ];
+  gates.forEach((g) => {
+    ctx.fillStyle = '#090605';
+    ctx.fillRect(g.x - g.w / 2, g.y - g.h / 2, g.w, g.h);
+    ctx.strokeStyle = '#5c4632';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(g.x - g.w / 2, g.y - g.h / 2, g.w, g.h);
+  });
+
+  // Stone podium wall rim
+  ctx.beginPath();
+  ctx.ellipse(ARENA_CX, ARENA_CY + 6, ARENA_RX + 10, ARENA_RY + 10, 0, 0, Math.PI * 2);
+  ctx.fillStyle = '#382a20';
+  ctx.fill();
+  ctx.strokeStyle = '#6d5339';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  // Sand floor base
+  const sandGrad = ctx.createRadialGradient(ARENA_CX - 60, ARENA_CY - 40, 40, ARENA_CX, ARENA_CY, ARENA_RX + 30);
+  sandGrad.addColorStop(0, '#c49d64');
+  sandGrad.addColorStop(0.55, '#9f7847');
+  sandGrad.addColorStop(1, '#6f4e2a');
+  ctx.beginPath();
+  ctx.ellipse(ARENA_CX, ARENA_CY, ARENA_RX, ARENA_RY, 0, 0, Math.PI * 2);
+  ctx.fillStyle = sandGrad;
+  ctx.fill();
+
+  // Sand grain & subtle drag marks
+  for (let i = 0; i < 650; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const r = Math.sqrt(Math.random());
+    const px = ARENA_CX + Math.cos(a) * ARENA_RX * r;
+    const py = ARENA_CY + Math.sin(a) * ARENA_RY * r;
+    ctx.fillStyle = Math.random() < 0.5 ? 'rgba(255,230,180,0.12)' : 'rgba(55,34,15,0.16)';
+    ctx.fillRect(px, py, 2, 1.5);
+  }
+
+  // Center Roman sun-ring carved in sand
+  ctx.beginPath();
+  ctx.ellipse(ARENA_CX, ARENA_CY, 90, 44, 0, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(72, 44, 20, 0.28)';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  // Inner shadow from podium wall
+  ctx.beginPath();
+  ctx.ellipse(ARENA_CX, ARENA_CY, ARENA_RX - 2, ARENA_RY - 2, 0, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.35)';
+  ctx.lineWidth = 10;
+  ctx.stroke();
+
+  cachedBackdrop = off;
+  return off;
+}
+
+export function renderArena(canvas, sim, { selectedUnitIds = [], hoverUnitId = null, targetEnemyId = null, targetMode = null }) {
+  if (!canvas || !sim) return;
+  const ctx = canvas.getContext('2d');
+  if (!cachedBackdrop) buildArenaBackdrop();
+
+  ctx.clearRect(0, 0, ARENA_W, ARENA_H);
+  ctx.drawImage(cachedBackdrop, 0, 0);
+
+  // Animated spectator silhouettes & crimson banners in upper tiers
+  drawCrowdAndBanners(ctx, sim.time, sim.crowdFavor, sim.school?.bannerColor || '#9e1b1b');
+
+  // Footprints on sand
+  for (const fp of sim.footprints) {
+    ctx.save();
+    ctx.translate(fp.x, fp.y);
+    ctx.rotate(fp.angle);
+    ctx.fillStyle = `rgba(55, 34, 16, ${fp.alpha})`;
+    ctx.fillRect(-3, -2, 6, 3);
+    ctx.restore();
+  }
+
+  // Persistent blood splatters
+  for (const b of sim.bloodDecals) {
+    ctx.beginPath();
+    ctx.ellipse(b.x, b.y, b.rx, b.ry, 0, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(118, 12, 12, ${b.alpha})`;
+    ctx.fill();
+  }
+
+  // Dropped gear
+  for (const d of sim.droppedGear) {
+    ctx.save();
+    ctx.translate(d.x, d.y);
+    ctx.rotate(d.angle);
+    ctx.fillStyle = '#6f6558';
+    ctx.fillRect(-10, -2, 20, 4);
+    ctx.strokeStyle = '#3b3026';
+    ctx.strokeRect(-7, -6, 14, 12);
+    ctx.restore();
+  }
+
+  // Sort units by Y for genuine 2.5D depth overlap (downed first, then standing)
+  const sortedUnits = [...sim.units].sort((a, b) => {
+    if (a.state !== 'alive' && b.state === 'alive') return -1;
+    if (a.state === 'alive' && b.state !== 'alive') return 1;
+    return a.y - b.y;
+  });
+
+  for (const u of sortedUnits) {
+    drawGladiator25D(ctx, u, {
+      isSelected: selectedUnitIds.includes(u.id),
+      isHovered: hoverUnitId === u.id,
+      isTargeted: targetEnemyId === u.id,
+      targetMode,
+      time: sim.time,
+    });
+  }
+
+  // Slash arcs
+  for (const s of sim.slashArcs) {
+    const p = s.timer / s.maxTimer;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.radius, s.angle - 0.85, s.angle + 0.85);
+    ctx.strokeStyle = s.color;
+    ctx.globalAlpha = p;
+    ctx.lineWidth = 4 * p + 1;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Net projectiles in flight
+  for (const np of sim.netProjectiles) {
+    const cx = np.x + (np.tx - np.x) * np.progress;
+    const cy = np.y + (np.ty - np.y) * np.progress - Math.sin(np.progress * Math.PI) * 38;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(np.progress * 8);
+    ctx.strokeStyle = '#d4be8e';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 12, 0, Math.PI * 2);
+    ctx.moveTo(-10, -6); ctx.lineTo(10, 6);
+    ctx.moveTo(-10, 6); ctx.lineTo(10, -6);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Particles (blood & sparks)
+  for (const pt of sim.particles) {
+    ctx.fillStyle = pt.color;
+    ctx.fillRect(pt.x - pt.size / 2, pt.y - pt.size / 2, pt.size, pt.size);
+  }
+
+  // Floating combat numbers
+  ctx.font = 'bold 13px "Segoe UI", sans-serif';
+  ctx.textAlign = 'center';
+  for (const fn of sim.floatingNumbers) {
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, fn.timer * 1.4);
+    ctx.fillStyle = '#000';
+    ctx.fillText(fn.text, fn.x + 1, fn.y + 1);
+    ctx.fillStyle = fn.color;
+    ctx.fillText(fn.text, fn.x, fn.y);
+    ctx.restore();
+  }
+
+  // Speech bubbles (drawn on top of everything)
+  for (const u of sortedUnits) {
+    if (u.speechBubble) drawSpeechBubble(ctx, u);
+  }
+
+  // Subtle diagonal sunlight haze & vignette
+  const vignette = ctx.createRadialGradient(ARENA_CX, ARENA_CY, 260, ARENA_CX, ARENA_CY, 560);
+  vignette.addColorStop(0, 'rgba(0,0,0,0)');
+  vignette.addColorStop(1, 'rgba(0,0,0,0.45)');
+  ctx.fillStyle = vignette;
+  ctx.fillRect(0, 0, ARENA_W, ARENA_H);
+}
+
+function drawCrowdAndBanners(ctx, time, favor, enemyColor) {
+  // Bobbing spectators along the ellipse tiers
+  const excite = 0.6 + (favor / 100) * 2.2;
+  for (let i = 0; i < 64; i++) {
+    const ang = (i / 64) * Math.PI * 2;
+    const rx = ARENA_RX + 48 + (i % 3) * 24;
+    const ry = ARENA_RY + 34 + (i % 3) * 16;
+    const x = ARENA_CX + Math.cos(ang) * rx;
+    const y = ARENA_CY - 8 + Math.sin(ang) * ry + Math.sin(time * 4 * excite + i * 1.7) * (1.5 * excite);
+    if (x < 12 || x > ARENA_W - 12 || y < 12 || y > ARENA_H - 12) continue;
+    ctx.fillStyle = i % 5 === 0 ? '#5c2620' : i % 3 === 0 ? '#4a3a2b' : '#31251d';
+    ctx.beginPath();
+    ctx.arc(x, y, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Swaying imperial banners along upper rim
+  const bannerSpots = [200, 350, 650, 800];
+  bannerSpots.forEach((bx, idx) => {
+    const sway = Math.sin(time * 2.2 + idx) * 2.5;
+    ctx.fillStyle = idx < 2 ? '#8f1b1b' : enemyColor;
+    ctx.beginPath();
+    ctx.moveTo(bx - 10, 18);
+    ctx.lineTo(bx + 10, 18);
+    ctx.lineTo(bx + 10 + sway, 54);
+    ctx.lineTo(bx + sway, 46);
+    ctx.lineTo(bx - 10 + sway, 54);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#d8a74a';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  });
+}
+
+export function drawGladiator25D(ctx, u, opts = {}) {
+  const { isSelected, isHovered, isTargeted, time = 0 } = opts;
+  const g = u.source;
+  const x = u.x;
+  const y = u.y;
+  const scale = g.isBoss ? 1.24 : 1.0;
+
+  // Ground shadow
+  ctx.beginPath();
+  ctx.ellipse(x, y + 12 * scale, 16 * scale, 7 * scale, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(0,0,0,0.42)';
+  ctx.fill();
+
+  if (u.state !== 'alive') {
+    // Downed body on sand
+    ctx.save();
+    ctx.translate(x, y + 4);
+    ctx.fillStyle = g.visual.tunic;
+    ctx.fillRect(-16, -6, 28, 11);
+    ctx.fillStyle = g.visual.skin;
+    ctx.beginPath();
+    ctx.arc(-18, -1, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#8b1414';
+    ctx.fillRect(-6, -3, 10, 5);
+    ctx.restore();
+    return;
+  }
+
+  // Selection / Allegiance / Defiance ring
+  ctx.beginPath();
+  ctx.ellipse(x, y + 11 * scale, 18 * scale, 8 * scale, 0, 0, Math.PI * 2);
+  if (isSelected) {
+    ctx.strokeStyle = '#f2c96d';
+    ctx.lineWidth = 2.6;
+  } else if (isTargeted) {
+    ctx.strokeStyle = '#57d4eb';
+    ctx.lineWidth = 2.6;
+  } else if (u.order?.defying) {
+    ctx.strokeStyle = '#ff4d45';
+    ctx.lineWidth = 2.4;
+  } else if (isHovered) {
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.6;
+  } else {
+    ctx.strokeStyle = u.team === 'player' ? 'rgba(216,167,74,0.45)' : 'rgba(180,45,45,0.45)';
+    ctx.lineWidth = 1.4;
+  }
+  ctx.stroke();
+
+  const dir = Math.cos(u.facing) >= 0 ? 1 : -1;
+  const stride = u.animState === 'move' ? Math.sin(u.walkPhase) * 4.5 : 0;
+  const lunge = u.animState === 'strike' ? dir * 7 : 0;
+
+  ctx.save();
+  ctx.translate(x + lunge, y);
+  ctx.scale(scale, scale);
+
+  // Legs
+  ctx.strokeStyle = g.visual.skin;
+  ctx.lineWidth = 4.2;
+  ctx.beginPath();
+  ctx.moveTo(-5, 0); ctx.lineTo(-6 + stride, 12);
+  ctx.moveTo(5, 0); ctx.lineTo(6 - stride, 12);
+  ctx.stroke();
+
+  // Leather greaves / sandals
+  ctx.fillStyle = '#4a311e';
+  ctx.fillRect(-8 + stride, 8, 5, 5);
+  ctx.fillRect(4 - stride, 8, 5, 5);
+
+  // Torso & Armor
+  const flash = u.flashTimer > 0;
+  ctx.fillStyle = flash ? '#ffffff' : g.visual.tunic;
+  ctx.fillRect(-9, -20, 18, 21);
+
+  if (!flash) {
+    if (g.armor.armorClass === 'heavy') {
+      ctx.fillStyle = '#7e848c';
+      ctx.fillRect(-9, -19, 18, 16);
+      ctx.strokeStyle = '#383d42';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(-9, -14); ctx.lineTo(9, -14);
+      ctx.moveTo(-9, -9); ctx.lineTo(9, -9);
+      ctx.stroke();
+    } else if (g.armor.armorClass === 'medium') {
+      ctx.fillStyle = '#9c783b';
+      ctx.fillRect(-8, -18, 16, 14);
+    } else {
+      // Light galerus shoulder pad
+      ctx.fillStyle = '#b58d46';
+      ctx.fillRect(dir > 0 ? -10 : 4, -20, 6, 7);
+    }
+    // Wounded blood streaks below 50% HP
+    if (u.hp < u.maxHp * 0.5) {
+      ctx.fillStyle = '#a31717';
+      ctx.fillRect(-4, -14, 6, 5);
+    }
+  }
+
+  // Head & Roman Helmet
+  ctx.fillStyle = flash ? '#ffffff' : g.visual.skin;
+  ctx.beginPath();
+  ctx.arc(0, -27, 7, 0, Math.PI * 2);
+  ctx.fill();
+
+  drawHelmet(ctx, g.armor.helmetStyle, dir, g.isBoss, u.team);
+
+  // Weapon & Offhand
+  drawWeaponAndShield(ctx, g.weapon.archetype, dir, u.animState === 'strike', u.shieldRaiseTimer > 0);
+
+  // Rooted Retiarius Net overlay
+  if (u.rootedTimer > 0) {
+    ctx.strokeStyle = '#d9c598';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    for (let k = -10; k <= 10; k += 5) {
+      ctx.moveTo(k, -24); ctx.lineTo(k - 4, 10);
+      ctx.moveTo(-10, k - 6); ctx.lineTo(10, k - 2);
+    }
+    ctx.stroke();
+  }
+
+  ctx.restore();
+
+  // Overhead HP & Stamina bars
+  const barW = 36 * scale;
+  const barY = y - 44 * scale;
+  ctx.fillStyle = 'rgba(0,0,0,0.75)';
+  ctx.fillRect(x - barW / 2 - 1, barY - 1, barW + 2, 9);
+
+  const hpPct = Math.max(0, u.hp / Math.max(1, u.maxHp));
+  ctx.fillStyle = u.team === 'player' ? (hpPct < 0.35 ? '#e85a4f' : '#5ac46e') : '#d43f35';
+  ctx.fillRect(x - barW / 2, barY, barW * hpPct, 4.5);
+
+  const stamPct = Math.max(0, u.stamina / Math.max(1, u.maxStamina));
+  ctx.fillStyle = '#e6b84c';
+  ctx.fillRect(x - barW / 2, barY + 5.5, barW * stamPct, 2);
+
+  // Name tag & active command pill
+  ctx.font = 'bold 10px "Segoe UI", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = u.team === 'player' ? '#f5e8cc' : '#f2b8b3';
+  ctx.fillText(g.name, x, barY - 4);
+  if (u.order) {
+    ctx.font = 'bold 9px Consolas, monospace';
+    ctx.fillStyle = u.order.defying ? '#ff6961' : '#f2c96d';
+    const cmdText = getCommandLabel(u.order.command);
+    const defyPrefix = getLang() === 'tr' ? 'İSYAN:' : 'DEFY:';
+    ctx.fillText(u.order.defying ? `${defyPrefix}${cmdText}` : cmdText, x, y + 24 * scale);
+  }
+}
+
+function drawHelmet(ctx, style, dir, isBoss, team) {
+  if (style === 'galerus') return; // Retiarius fights bare-headed!
+  ctx.fillStyle = isBoss ? '#d8a74a' : '#8b9199';
+  ctx.beginPath();
+  ctx.arc(0, -28, 7.6, Math.PI, Math.PI * 2);
+  ctx.fill();
+  // Cheek guards
+  ctx.fillRect(-7, -28, 3, 7);
+  ctx.fillRect(4, -28, 3, 7);
+
+  // Crest plume
+  if (style === 'murmillo' || style === 'thraex' || style === 'imperial' || isBoss) {
+    ctx.fillStyle = isBoss ? '#f2c96d' : team === 'player' ? '#b82525' : '#3a6e8c';
+    ctx.beginPath();
+    ctx.ellipse(-dir * 1, -37, 7, 3.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawWeaponAndShield(ctx, arch, dir, striking, blocking) {
+  const swing = striking ? 0.85 * dir : -0.2 * dir;
+
+  // Offhand shield / second weapon
+  if (arch === 'gladius' || arch === 'spear') {
+    ctx.save();
+    ctx.translate(dir * (blocking ? 9 : 7), -11);
+    ctx.fillStyle = arch === 'gladius' ? '#7d201c' : '#96763b';
+    ctx.strokeStyle = '#d8a74a';
+    ctx.lineWidth = 1.5;
+    if (arch === 'gladius') {
+      ctx.fillRect(-4, -9, 8, 18);
+      ctx.strokeRect(-4, -9, 8, 18);
+    } else {
+      ctx.beginPath();
+      ctx.arc(0, 0, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  } else if (arch === 'trident_net') {
+    ctx.strokeStyle = '#d6c39c';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(-dir * 9, -8, 5, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Primary Weapon
+  ctx.save();
+  ctx.translate(dir * 8, -13);
+  ctx.rotate(swing);
+  if (arch === 'spear' || arch === 'trident_net') {
+    ctx.strokeStyle = '#634328';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(0, 12); ctx.lineTo(0, -24);
+    ctx.stroke();
+    ctx.fillStyle = '#cdd5de';
+    ctx.beginPath();
+    ctx.moveTo(-3, -24); ctx.lineTo(0, -32); ctx.lineTo(3, -24);
+    ctx.fill();
+    if (arch === 'trident_net') {
+      ctx.strokeStyle = '#cdd5de';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-4, -24); ctx.lineTo(-4, -30);
+      ctx.moveTo(4, -24); ctx.lineTo(4, -30);
+      ctx.stroke();
+    }
+  } else if (arch === 'heavy_axe') {
+    ctx.strokeStyle = '#5c3c22';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(0, 10); ctx.lineTo(0, -20);
+    ctx.stroke();
+    ctx.fillStyle = '#b4bcc4';
+    ctx.fillRect(0, -22, dir * 10, 9);
+  } else if (arch === 'dual_sicae' || arch === 'daggers') {
+    ctx.fillStyle = '#dce2e8';
+    ctx.fillRect(-1.5, -16, 3, 14);
+    ctx.fillRect(-dir * 16, -12, 3, 12);
+  } else {
+    // Gladius
+    ctx.fillStyle = '#dde3ea';
+    ctx.fillRect(-1.8, -18, 3.6, 17);
+    ctx.fillStyle = '#b88d3a';
+    ctx.fillRect(-4, -2, 8, 2.5);
+  }
+  ctx.restore();
+}
+
+function drawSpeechBubble(ctx, u) {
+  const text = u.speechBubble.text;
+  ctx.save();
+  ctx.font = 'bold 11px "Segoe UI", sans-serif';
+  const w = Math.min(220, ctx.measureText(text).width + 16);
+  const bx = Math.max(w / 2 + 8, Math.min(ARENA_W - w / 2 - 8, u.x));
+  const by = Math.max(24, u.y - 68);
+
+  ctx.fillStyle = 'rgba(18, 13, 11, 0.92)';
+  ctx.strokeStyle = u.speechBubble.color;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.roundRect(bx - w / 2, by - 12, w, 22, 4);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = u.speechBubble.color;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, bx, by - 1, w - 10);
+  ctx.restore();
+}
+
+/**
+ * Renders the 2.5D Ludus Courtyard backdrop with your living squad idling/training.
+ * Returns hitboxes [{ id, x, y, r }] so clicking a fighter in the courtyard selects them!
+ */
+export function renderLudusCourtyard(canvas, gladiators, selectedId, time = 0) {
+  if (!canvas) return [];
+  const W = 720;
+  const H = 300;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, W, H);
+
+  // Stone wall & colonnade
+  const sky = ctx.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, '#1c1411');
+  sky.addColorStop(0.38, '#2d201a');
+  sky.addColorStop(1, '#1a120d');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, W, H);
+
+  // Terracotta roof eaves & Roman pillars
+  ctx.fillStyle = '#5c261d';
+  ctx.fillRect(0, 0, W, 24);
+  ctx.fillStyle = '#3d2e23';
+  ctx.fillRect(0, 24, W, 56);
+
+  for (let px = 45; px < W; px += 125) {
+    ctx.fillStyle = '#4a382b';
+    ctx.fillRect(px - 10, 24, 20, 92);
+    ctx.fillStyle = '#6b533e';
+    ctx.fillRect(px - 13, 24, 26, 7);
+    ctx.fillRect(px - 13, 110, 26, 7);
+  }
+
+  // Courtyard sand pit
+  const sand = ctx.createRadialGradient(W / 2, 195, 40, W / 2, 195, 340);
+  sand.addColorStop(0, '#b38b55');
+  sand.addColorStop(1, '#5e4124');
+  ctx.beginPath();
+  ctx.ellipse(W / 2, 200, 330, 88, 0, 0, Math.PI * 2);
+  ctx.fillStyle = sand;
+  ctx.fill();
+  ctx.strokeStyle = '#6e5237';
+  ctx.lineWidth = 4;
+  ctx.stroke();
+
+  // Two wooden palus training posts & flickering braziers
+  [125, 595].forEach((tx, idx) => {
+    // Brazier glow
+    const flicker = 0.75 + Math.sin(time * 7 + idx * 2) * 0.25;
+    const glow = ctx.createRadialGradient(tx, 108, 4, tx, 108, 42 * flicker);
+    glow.addColorStop(0, 'rgba(255, 165, 60, 0.55)');
+    glow.addColorStop(1, 'rgba(255, 100, 20, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(tx, 108, 42, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#2b221c';
+    ctx.fillRect(tx - 6, 112, 12, 18);
+    ctx.fillStyle = '#ff9d3b';
+    ctx.beginPath();
+    ctx.arc(tx, 109, 5 * flicker, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  // Wooden Palus Dummy
+  ctx.fillStyle = '#5c3c22';
+  ctx.fillRect(354, 130, 12, 48);
+  ctx.fillRect(342, 142, 36, 8);
+
+  // Draw your living gladiators in the courtyard
+  const hitboxes = [];
+  const alive = gladiators.filter((g) => g.alive);
+  alive.forEach((g, idx) => {
+    const cx = 145 + (idx / Math.max(1, alive.length - 1 || 1)) * 430;
+    const cy = 205 + (idx % 2 === 0 ? -16 : 18);
+    const bob = Math.sin(time * 2.5 + idx) * 1.5;
+    const fakeUnit = {
+      id: g.id,
+      team: 'player',
+      source: g,
+      x: cx,
+      y: cy + bob,
+      facing: idx < alive.length / 2 ? 0 : Math.PI,
+      hp: g.hp,
+      maxHp: g.maxHp,
+      stamina: g.maxStamina,
+      maxStamina: g.maxStamina,
+      state: 'alive',
+      animState: g.injuries.length ? 'idle' : (Math.sin(time * 3 + idx) > 0.85 ? 'strike' : 'idle'),
+      walkPhase: time * 4,
+      flashTimer: 0,
+      shieldRaiseTimer: 0,
+      rootedTimer: 0,
+      order: null,
+    };
+    drawGladiator25D(ctx, fakeUnit, { isSelected: g.id === selectedId, time });
+    hitboxes.push({ id: g.id, x: cx, y: cy, r: 30 });
+  });
+
+  return hitboxes;
+}

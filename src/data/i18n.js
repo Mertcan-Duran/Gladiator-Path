@@ -1,0 +1,1133 @@
+/**
+ * Bilingual localization (English 'en' & Turkish 'tr') for LUDUS SANGUINIS.
+ */
+
+const LANG_KEY = 'ludus_sanguinis_lang';
+
+let currentLang = (() => {
+  try {
+    const saved = localStorage.getItem(LANG_KEY);
+    return saved === 'tr' ? 'tr' : 'en';
+  } catch {
+    return 'en';
+  }
+})();
+
+export function getLang() {
+  return currentLang;
+}
+
+export function setLang(lang) {
+  currentLang = lang === 'tr' ? 'tr' : 'en';
+  try {
+    localStorage.setItem(LANG_KEY, currentLang);
+  } catch {
+    // ignore
+  }
+  if (typeof document !== 'undefined') {
+    document.documentElement.lang = currentLang;
+    document.title = currentLang === 'tr'
+      ? 'LUDUS SANGUINIS — Gladyatör Okulu Yönetim Roguelite'
+      : 'LUDUS SANGUINIS — Gladiator Management Roguelite';
+  }
+  return currentLang;
+}
+
+const STRINGS = {
+  en: {
+    // Title & Start
+    titleSub: 'Gladiator Management Roguelite · Blood, Sand & Free Will',
+    titleDesc: 'Command a Roman gladiator school on a perilous march to the Flavian Colosseum. Train distinct personalities, forge deadly alliances and rivalries, choose branching routes, and shout tactical orders in real-time combat—knowing your fighters may obey or defy you.',
+    langLabel: 'Language / Dil',
+    resumeBtn: '▶ Resume Saved Campaign (Day {day} · Stage {stage}/8 · {count} Fighters)',
+    chooseOrigin: 'Choose Your Ludus Origin',
+    foundLudus: '⚔️ Found Your Ludus',
+    origin_iron_name: 'House of Iron',
+    origin_iron_desc: 'Disciplined legionary deserters. +2 Discipline & tempered Gladius starter; steady obedience under fire.',
+    origin_coin_name: 'Guild of Coin',
+    origin_coin_desc: 'Wealthy Capuan syndicate. Starts with 260 Denarii, 28 Food, and a Masterwork weapon in the armory.',
+    origin_blood_name: 'Crimson Pit',
+    origin_blood_desc: 'Fierce Thracian & Gaulish cutthroats. High Strength & Aggression—deadly in sand, hard to restrain.',
+
+    // HUD
+    dayLabel: 'Day {day} · Stage {stage}/8',
+    gladiatorsCount: '{count}/5 Gladiators',
+    denarii: 'Denarii',
+    food: 'Food',
+    gloria: 'Gloria',
+    ftgShort: 'FTG',
+    ludusBtn: 'Ludus',
+    mapBtn: 'Campaign Map',
+    soundOn: '🔊 Sound',
+    soundMuted: '🔇 Muted',
+    guideBtn: 'Guide',
+    newRunBtn: 'New Run',
+
+    // Ludus View
+    courtyardTag: '🏛️ Ludus Courtyard · Click a gladiator to inspect',
+    marchToMap: '🗺️ March to Campaign Map →',
+    originLabel: 'Origin',
+    styleLabel: 'Style',
+    battlesLabel: 'Battles',
+    killsLabel: 'Kills',
+    loyaltyBadge: 'Loyalty {val}%',
+    bathWineBtn: '♨️ Bath & Wine (20 Denarii)',
+    bathWineToast: '{name} soaked in the warm baths (+35 HP, -20 FTG, +6 Morale).',
+    surgeonBtn: '🩺 Surgeon (35 Denarii)',
+    surgeonToast: '{name} received surgery and feels whole again (+20 HP).',
+    feastBtn: '🍖 Squad Feast (-6 Food: +20% HP & +8 Morale all)',
+    feastDoneBtn: '🍖 Feasted This Stop',
+    feastToast: 'The squad feasted together (+20% HP & +8 Morale)!',
+    injuryBadge: '{count} Injury',
+    tabOverview: 'Stats & Training',
+    tabArmory: 'Gear & Armory ({count})',
+    tabBonds: 'Bonds & Chronicle',
+    tabFallen: 'Fallen ({count})',
+    attr_str: 'Strength (STR)',
+    attr_agi: 'Agility (AGI)',
+    attr_end: 'Endurance (END)',
+    attr_def: 'Defense (DEF)',
+    attr_int: 'Intelligence (INT)',
+    attr_dis: 'Discipline (DIS)',
+    attr_agg: 'Aggression (AGG)',
+    attr_exp: 'Experience (EXP)',
+    trainingYard: 'Training Yard',
+    drilledThisStop: 'Drilled this stop',
+    drillAvailable: '1 Drill Available',
+    restBtn: '🛏️ Rest (-45 FTG, +35% HP, -1d Injury)',
+    restToast: '{name} rested and recovered strength.',
+    doneToday: 'Done Today',
+    trainRisky: '⚠️ Drill (Risky!)',
+    trainBtn: 'Train',
+    quickTrainBtn: '⚔️ Train',
+    quickDoneBtn: '✓ Trained',
+    quickRestBtn: '🛏️ Rest',
+    trainModalTitle: 'Training Yard — {name}',
+    closeBtn: 'Close',
+    scarPrefix: 'Scar: {name}',
+    equippedWeapon: 'EQUIPPED WEAPON ({cls})',
+    equippedArmor: 'EQUIPPED ARMOR ({cls})',
+    armoryStash: 'Ludus Armory Stash',
+    armoryEmpty: 'Your armory chest is empty. Visit a Forum Market or win Elite Pits for spare gear.',
+    equipOn: 'Equip on {name}',
+    equippedToast: '{name} equipped {item}.',
+    squadRelationships: 'Squad Relationships',
+    noSquadmates: 'No other living squadmates.',
+    personalChronicle: 'Personal Chronicle',
+    noFallen: 'No gladiator of your Ludus has died yet. May Mars keep it so.',
+    fallenLine: '{cause} · {battles} Bouts · {kills} Kills',
+    dayDied: 'Day {day}',
+    allDied: 'Every gladiator in your school has fallen.',
+
+    // Map View
+    mapTitle: 'Campaign Route — Via Appia to the Colosseum',
+    mapDesc: 'Choose your next destination. Each march consumes daily rations and unlocks 1 training drill per gladiator.',
+    backToLudus: '← Return to Ludus',
+    routeScout: 'Route Scout',
+    routeScoutHint: 'Hover any node on the parchment map to inspect its dangers and opportunities, or click a glowing amber destination to march.',
+    legend: 'Legend',
+    dangerLabel: 'Danger',
+    safeLabel: 'Safe',
+    marchHere: 'March Here →',
+    alreadyVisited: 'Already visited.',
+    notReachable: 'Not reachable from current position.',
+    stageLabel: 'Stage {tier}',
+    roadEncounterTag: 'Road Encounter on the Way to {title}',
+    continueMarch: 'Continue March →',
+
+    // Combat & Obedience
+    colosseumTitle: '👑 GRAND COLOSSEUM FINALS',
+    eliteTitle: '💀 ELITE ARENA PIT',
+    arenaTitle: '⚔️ ARENA BOUT',
+    selectSquad: 'Select Your Squad ({count} deployed)',
+    injured: 'Injured',
+    scoutedEnemies: 'Scouted Enemy Fighters ({count})',
+    briefingTip: 'Tip: Click fighters in the arena or use Q/W/E/R/T (A = ALL) and keys 1–7 to shout orders.',
+    raiseGates: '⚔️ Raise the Iron Gates!',
+    favorPopuli: 'Favor Populi',
+    voiceReady: 'Voice Ready',
+    voiceCd: 'Voice {sec}s',
+    pauseBtn: '⏸ Pause',
+    resumeCombatBtn: '▶ Resume',
+    yourGladiators: 'Your Gladiators (Q/W/E/R/T)',
+    selectAll: 'Select ALL (A)',
+    tacticalOrders: 'Tactical Orders (Keys 1–7)',
+    clickEnemyHint: 'Click an ENEMY on the sand!',
+    clickAllyHint: 'Click an ALLY card or gladiator!',
+    gatesRiseLog: 'The iron gates rise against {school}!',
+    emperorDecreeLog: 'EMPEROR’S DECREE! Spiculus Invictus rallies the Praetorian Guard!',
+    roarOfRomeLog: 'ROAR OF ROME! Coins rain into the sand (+35 Denarii & +Morale)!',
+    victoryLog: 'VICTORY! The arena roars your Ludus name!',
+    defeatLog: 'DEFEAT... Your gladiators lie broken upon the sand.',
+    obeyedLog: '{name} OBEYED {cmd} ({chance}%) — "{bark}"',
+    defiedLog: '{name} DEFIED {cmd} ({chance}%): {reasons} — "{bark}"',
+    enemyFellLog: '{name} falls in the sand ({cause})!',
+    allyFellLog: 'ALARM! {name} collapses ({cause})!',
+    struckDownBy: 'struck down by {name}',
+    bledOut: 'bled out on the sand',
+    caughtInMesh: 'Caught in the mesh!',
+    holdOnAlly: 'Hold on, {name}!',
+    emperorWatches: 'THE EMPEROR WATCHES! RISE!',
+    floatBlock: 'BLOCK!',
+    floatBashed: 'BASHED!',
+    floatBleed: 'BLEED!',
+    floatNetted: 'NETTED!',
+    floatCrit: 'CRIT -{dmg}!',
+    polliceTitle: 'Pollice Verso — The Crowd’s Judgment',
+    polliceText: '<strong>{name}</strong> kneels bleeding in the crimson sand. The amphitheater falls silent, eyes locked on your hand.',
+    polliceKill: '👎 Thumbs Down — Execute!<br><small style="font-weight:400">+40 Denarii · +8 Gloria · Bloodthirsty cheers</small>',
+    polliceSpare: '👍 Thumbs Up — Spare Him!<br><small style="font-weight:400">+12 Team Loyalty · +10 Gloria · Mercy respected</small>',
+    polliceKillNote: 'Executed the defeated champion before roaring tiers.',
+    polliceSpareNote: 'Spared the fallen warrior, winning deep respect.',
+    victoryTitle: '🏛️ Victory in the Sand!',
+    defeatTitle: '🩸 Broken in the Arena',
+    defeatPenalty: 'Your school limps away from the gates (-40 Denarii bribe to the lanista).',
+    squadAftermath: 'Squad Aftermath',
+    statusSurvived: 'Survived',
+    statusWounded: 'Grievously Wounded',
+    statusKia: 'KILLED IN ACTION',
+    detailFell: 'Fell permanently ({kills} career kills)',
+    ordersSummary: 'Orders obeyed this match: {obeyed} / {given} ({defied} defied).',
+    continueBtn: 'Continue →',
+    lootBadge: 'Loot: {name}',
+
+    // Commands
+    cmd_attack: 'ATTACK!',
+    cmd_defend: 'DEFEND!',
+    cmd_focus: 'FOCUS!',
+    cmd_retreat: 'RETREAT!',
+    cmd_protect: 'PROTECT!',
+    cmd_finish: 'FINISH HIM!',
+    cmd_hold: 'HOLD!',
+
+    // Obedience Reasons
+    reason_dis: 'Discipline',
+    reason_loy: 'Loyalty',
+    reason_mor: 'Morale',
+    reason_wounded: 'Wounded',
+    reason_lowHp: 'Low HP',
+    reason_outnumbered: 'Outnumbered',
+    reason_dread: 'Arena Dread',
+    reason_spam: 'Over-commanded',
+
+    // Non-combat nodes
+    marketTitle: '⚖️ Forum Market',
+    marketDesc: 'Equip your fighters, stock rations for the road, or sell captured spoils.',
+    leaveMarket: 'Finish & Return to Ludus →',
+    buyFoodBtn: '🍞 Buy 10 Food (22 Denarii)',
+    buyFeastPackBtn: '🍖 Buy 20 Provisions (40 Denarii)',
+    merchantStock: 'Merchant Stock',
+    soldOut: 'Sold out!',
+    buyPrice: 'Buy ({cost} Denarii)',
+    sellArmoryTitle: 'Sell from Armory (50% Value)',
+    sellPrice: 'Sell (+{val} Denarii)',
+    notEnoughGold: 'Not enough Denarii.',
+    purchasedToast: 'Purchased {name}! Equip it in the Ludus Armory.',
+    soldToast: 'Sold {name} for {val} Denarii.',
+
+    forgeTitle: '⚒️ Faber Forge',
+    forgeDesc: 'Master Roman smiths can temper any weapon or armor up to +3 (+18–20% stats per level).',
+    leaveForge: 'Leave Forge →',
+    equippedBy: 'Equipped by {name}',
+    inArmoryChest: 'In Armory Chest',
+    maxTempered: 'Max Tempered (+3)',
+    temperBtn: 'Temper ({cost} Denarii)',
+    forgedToast: 'Forged {name}!',
+
+    medicusTitle: '♨️ Roman Bathhouse & Shrine of Asclepius',
+    medicusDesc: 'Steaming mineral baths, skilled Alexandrian surgeons, and sacred blessings for weary gladiators.',
+    leaveMedicus: 'Depart Bathhouse →',
+    squadSalveBtn: '♨️ Free Thermal Soak (+35% HP & -30 FTG all)',
+    thermalDoneBtn: '♨️ Soak Taken',
+    buyMedSupBtn: '🙏 Asclepius Blessing (-55 Denarii: +10 Max HP & +1 END to {name})',
+    soundMindBody: 'Sound Mind & Body',
+    mendInjuriesBtn: 'Discounted Surgery (15 Denarii: Cure All + Full HP)',
+    calmTraumaBtn: 'Calm Trauma (15 Denarii)',
+    patchUpBtn: 'Full Patch-Up (12 Denarii)',
+    squadRenewed: 'Steaming mineral waters renew the entire squad!',
+    injuriesMended: "{name}'s wounds and traumas are fully mended.",
+    mindSteadied: "{name}'s mind is steadied.",
+    blessingToast: 'Asclepius blessed {name} (+10 Max HP, +1 Endurance)!',
+
+    recruitTitle: '⛓️ Capuan Slave Market',
+    recruitDesc: 'Inspect captives & disgraced soldiers. Roster capacity: {count}/5.',
+    leaveAuction: 'Leave Auction →',
+    rosterFullWarn: 'Your roster is full (5/5). Dismiss a fighter below if you wish to hire someone new.',
+    hiddenTrait: '? Hidden Trait',
+    recruitBtn: 'Recruit ({cost} Denarii)',
+    releaseTitle: 'Release a Current Gladiator',
+    releaseBtn: 'Release {name}',
+    recruitedToast: 'Recruited {name} ({trait} revealed)!',
+    cannotDismissLast: 'You cannot dismiss your last gladiator.',
+    releasedToast: '{name} was released; his gear moved to your Armory.',
+
+    campusTitle: '🛡️ Campus Martius Training Grounds',
+    campusDesc: 'Imperial trainers drill your entire school together in one intense session.',
+    campStrBtn: '⚔️ Heavy Spear Line (+2 STR, +1 DEF all · +18 Fatigue)',
+    campAgiBtn: '🏃 Sand Hurdles (+2 AGI, +2 EXP all · +16 Fatigue)',
+    campDisBtn: '🛡️ Cohort Signals (+2 DIS, +10 Loyalty all · +10 Fatigue)',
+    campStrToast: 'Squad gained +2 STR & +1 DEF!',
+    campAgiToast: 'Squad gained +2 AGI & +2 EXP!',
+    campDisToast: 'Squad gained +2 DIS & +10 Loyalty!',
+
+    gambleTitle: '🎲 Tali & Pit Wagers',
+    gambleDesc: 'Smoky oil lamps, ivory knucklebone dice, and bare-knuckle pit bets.',
+    walkAway: 'Walk Away →',
+    placeWager: 'Place a wager below...',
+    diceBtn: '🎲 Roll Ivory Tali (-35 Denarii · 48% chance to win 85 Denarii)',
+    pitBtn: '🥊 Back {name} in Pit Brawl (-45 Denarii · Win 115 Denarii)',
+    diceWin: 'Venus throw! You sweep 85 Denarii off the table!',
+    diceLose: 'Dog roll... the house collects your silver.',
+    pitWin: '{name} flattens his opponent! You pocket 115 Denarii (+1 EXP).',
+    pitLose: '{name} takes a brutal jaw-hook (-16 HP) and loses the pot.',
+
+    // Modals & End Screens
+    abandonTitle: 'Abandon Current Ludus?',
+    abandonDesc: 'Starting a new campaign will replace your current save.',
+    cancelBtn: 'Cancel',
+    confirmNewBtn: 'Start New Run',
+    manualTitle: 'Lanista’s Field Manual',
+    manualP1: '<strong>1. Manage Your Ludus:</strong> Start with 3 fighters and recruit up to 5. Train them daily, equip weapons & armor, tend wounds, and watch pairwise relationships.',
+    manualP2: '<strong>2. Branching Route:</strong> Choose dangerous Elite Pits for rare gear or safer Markets, Forges, and Medicus tents on the parchment map.',
+    manualP3: '<strong>3. Personality-Driven Orders:</strong> Gladiators are <em>not</em> puppets! Every command displays a live <strong>Obedience %</strong> driven by Discipline, Loyalty, Morale, Traits, Injuries, and Ally Relationships. Defiant gladiators shout back and act on their own instincts.',
+    manualP4: '<strong>4. Arena Hotkeys:</strong> <code>Q/W/E/R/T</code> select gladiator · <code>A</code> toggle ALL · <code>1–7</code> shout commands · <code>Space</code> Pause/Resume · Click enemies to target.',
+    understoodBtn: 'Understood',
+    victoryEndTitle: '👑 IMPERIAL TRIUMPH!',
+    defeatEndTitle: '💀 THE LUDUS FALLS',
+    victoryEndText: 'Spiculus Invictus lies defeated upon the Colosseum floor! The Emperor raises the golden palm in your honor.',
+    defeatEndDefault: 'Your school was swallowed by the crimson sand.',
+    daysSurvived: 'Days Survived',
+    gloriaEarned: 'Gloria Earned',
+    battlesWon: 'Battles Won',
+    totalKills: 'Total Kills',
+    ordersObeyedStat: 'Orders Obeyed',
+    ordersDefiedStat: 'Orders Defied',
+    playAgainBtn: 'Start New Campaign',
+    starvationNote: 'Rations ran dry! Starving gladiators lost HP, Morale, and Loyalty.',
+    healedNote: "{name}'s {injury} has healed.",
+  },
+
+  tr: {
+    // Title & Start
+    titleSub: 'Gladyatör Okulu Yönetim Roguelite · Kan, Kum ve Özgür İrade',
+    titleDesc: 'Flavianus Kolezyumu’na uzanan tehlikeli yolculukta bir Roma gladyatör okulunu yönet. Özgün kişilikleri eğit, ölümcül ittifaklar ve rekabetler kur, dallanan rotalar seç ve gerçek zamanlı arenada emirler haykır — savaşçılarının sana itaat edebileceğini ya da başkaldırabileceğini bilerek.',
+    langLabel: 'Dil / Language',
+    resumeBtn: '▶ Kayıtlı Sefere Devam Et (Gün {day} · Aşama {stage}/8 · {count} Savaşçı)',
+    chooseOrigin: 'Ludus Kökenini Seç',
+    foundLudus: '⚔️ Ludus’unu Kur',
+    origin_iron_name: 'Demir Hanesi',
+    origin_iron_desc: 'Disiplinli lejyoner kaçakları. +2 Disiplin ve su verilmiş Gladius başlangıcı; ateş altında yüksek itaat.',
+    origin_coin_name: 'Sikke Loncası',
+    origin_coin_desc: 'Zengin Capua sendikası. 260 Dinar, 28 Erzak ve cephanelikte Usta İşi bir silah ile başlar.',
+    origin_blood_name: 'Kızıl Çukur',
+    origin_blood_desc: 'Vahşi Trakyalı ve Galyalı kılıç ustaları. Yüksek Güç ve Saldırganlık — kumda ölümcül, dizginlemesi zor.',
+
+    // HUD
+    dayLabel: 'Gün {day} · Aşama {stage}/8',
+    gladiatorsCount: '{count}/5 Gladyatör',
+    denarii: 'Dinar',
+    food: 'Erzak',
+    gloria: 'Şan',
+    ftgShort: 'YOR',
+    ludusBtn: 'Ludus',
+    mapBtn: 'Sefer Haritası',
+    soundOn: '🔊 Ses',
+    soundMuted: '🔇 Sessiz',
+    guideBtn: 'Rehber',
+    newRunBtn: 'Yeni Oyun',
+
+    // Ludus View
+    courtyardTag: '🏛️ Ludus Avlusu · İncelemek için bir gladyatöre tıkla',
+    marchToMap: '🗺️ Sefer Haritasına Çık →',
+    originLabel: 'Köken',
+    styleLabel: 'Stil',
+    battlesLabel: 'Savaş',
+    killsLabel: 'Leş',
+    loyaltyBadge: 'Sadakat %{val}',
+    bathWineBtn: '♨️ Hamam ve Şarap (20 Dinar)',
+    bathWineToast: '{name} sıcak hamamda dinlendi (+35 Can, -20 YOR, +6 Moral).',
+    surgeonBtn: '🩺 Cerrah (35 Dinar)',
+    surgeonToast: '{name} ameliyat edildi ve toparlandı (+20 Can).',
+    feastBtn: '🍖 Takım Ziyafeti (-6 Erzak: Herkese +%20 Can ve +8 Moral)',
+    feastDoneBtn: '🍖 Bu Durakta Ziyafet Verildi',
+    feastToast: 'Tüm takım ziyafet çekti (+%20 Can ve +8 Moral)!',
+    injuryBadge: '{count} Yara',
+    tabOverview: 'Özellikler ve Eğitim',
+    tabArmory: 'Teçhizat ve Cephanelik ({count})',
+    tabBonds: 'Bağlar ve Günlük',
+    tabFallen: 'Şehitler ({count})',
+    attr_str: 'Güç (STR)',
+    attr_agi: 'Çeviklik (AGI)',
+    attr_end: 'Dayanıklılık (END)',
+    attr_def: 'Savunma (DEF)',
+    attr_int: 'Zekâ (INT)',
+    attr_dis: 'Disiplin (DIS)',
+    attr_agg: 'Saldırganlık (AGG)',
+    attr_exp: 'Tecrübe (EXP)',
+    trainingYard: 'Talim Alanı',
+    drilledThisStop: 'Bu durakta talim yaptı',
+    drillAvailable: '1 Talim Hakkı Mevcut',
+    restBtn: '🛏️ Dinlen (-45 YOR, +%35 Can, -1g Yara)',
+    restToast: '{name} dinlendi ve gücünü topladı.',
+    doneToday: 'Bugün Tamamlandı',
+    trainRisky: '⚠️ Talim (Riskli!)',
+    trainBtn: 'Eğit',
+    quickTrainBtn: '⚔️ Eğit',
+    quickDoneBtn: '✓ Tamam',
+    quickRestBtn: '🛏️ Dinlen',
+    trainModalTitle: 'Talim Alanı — {name}',
+    closeBtn: 'Kapat',
+    scarPrefix: 'Yara İzi: {name}',
+    equippedWeapon: 'KUŞANILAN SİLAH ({cls})',
+    equippedArmor: 'KUŞANILAN ZIRH ({cls})',
+    armoryStash: 'Ludus Cephaneliği',
+    armoryEmpty: 'Cephaneliğin boş. Yedek teçhizat için Forum Pazarına uğra veya Seçkin Çukurları kazan.',
+    equipOn: '{name} Kuşansın',
+    equippedToast: '{name}, {item} kuşandı.',
+    squadRelationships: 'Takım İlişkileri',
+    noSquadmates: 'Hayatta başka takım arkadaşı yok.',
+    personalChronicle: 'Kişisel Günlük',
+    noFallen: 'Ludus’undan henüz kimse ölmedi. Mars korusun.',
+    fallenLine: '{cause} · {battles} Dövüş · {kills} Zafer',
+    dayDied: 'Gün {day}',
+    allDied: 'Okulundaki tüm gladyatörler kumda can verdi.',
+
+    // Map View
+    mapTitle: 'Sefer Rotası — Via Appia’dan Kolezyum’a',
+    mapDesc: 'Bir sonraki durağını seç. Her yürüyüş günlük erzak tüketir ve gladyatör başına 1 talim hakkı açar.',
+    backToLudus: '← Ludus’a Dön',
+    routeScout: 'Rota Keşfi',
+    routeScoutHint: 'Tehlikeleri ve fırsatları görmek için parşömen haritadaki durakların üzerine gel veya yürümek için parlayan amber durağa tıkla.',
+    legend: 'Harita Rehberi',
+    dangerLabel: 'Tehlike',
+    safeLabel: 'Güvenli',
+    marchHere: 'Buraya Yürü →',
+    alreadyVisited: 'Zaten ziyaret edildi.',
+    notReachable: 'Mevcut konumdan ulaşılamaz.',
+    stageLabel: 'Aşama {tier}',
+    roadEncounterTag: '{title} Yolunda Karşılaşma',
+    continueMarch: 'Yürüyüşe Devam Et →',
+
+    // Combat & Obedience
+    colosseumTitle: '👑 BÜYÜK KOLEZYUM FİNALLERİ',
+    eliteTitle: '💀 SEÇKİN ARENA ÇUKURU',
+    arenaTitle: '⚔️ ARENA DÖVÜŞÜ',
+    selectSquad: 'Takımını Seç ({count} savaşçı)',
+    injured: 'Yaralı',
+    scoutedEnemies: 'Gözlenen Düşman Savaşçılar ({count})',
+    briefingTip: 'İpucu: Arenadaki savaşçılara tıkla veya Q/W/E/R/T (A = TÜMÜ) ve 1–7 tuşlarıyla emir haykır.',
+    raiseGates: '⚔️ Demir Kapıları Kaldır!',
+    favorPopuli: 'Halkın Gözdesi',
+    voiceReady: 'Ses Hazır',
+    voiceCd: 'Ses {sec}sn',
+    pauseBtn: '⏸ Duraklat',
+    resumeCombatBtn: '▶ Devam Et',
+    yourGladiators: 'Gladyatörlerin (Q/W/E/R/T)',
+    selectAll: 'TÜMÜNÜ SEÇ (A)',
+    tacticalOrders: 'Taktik Emirler (Tuşlar 1–7)',
+    clickEnemyHint: 'Kumdaki bir DÜŞMANA tıkla!',
+    clickAllyHint: 'Bir MÜTTEFİK kartına veya savaşçısına tıkla!',
+    gatesRiseLog: '{school} karşısında demir kapılar yükseliyor!',
+    emperorDecreeLog: 'İMPARATORUN FERMANI! Spiculus Invictus Praetorian Muhafızlarını coşturuyor!',
+    roarOfRomeLog: 'ROMA’NIN KÜKREMESİ! Kuma altınlar yağıyor (+35 Dinar ve +Moral)!',
+    victoryLog: 'ZAFER! Arena senin Ludus’unun adını haykırıyor!',
+    defeatLog: 'YENİLGİ... Gladyatörlerin kanlı kumun üzerinde yenik düştü.',
+    obeyedLog: '{name} {cmd} emrine İTAAT ETTİ (%{chance}) — "{bark}"',
+    defiedLog: '{name} {cmd} emrine KARŞI ÇIKTI (%{chance}): {reasons} — "{bark}"',
+    enemyFellLog: '{name} kumda yere serildi ({cause})!',
+    allyFellLog: 'TEHLİKE! {name} yere yığıldı ({cause})!',
+    struckDownBy: '{name} tarafından devrildi',
+    bledOut: 'kan kaybından düştü',
+    caughtInMesh: 'Ağa yakalandı!',
+    holdOnAlly: 'Dayan, {name}!',
+    emperorWatches: 'İMPARATOR İZLİYOR! AYAĞA KALK!',
+    floatBlock: 'BLOK!',
+    floatBashed: 'SERSEMLEDİ!',
+    floatBleed: 'KANAMA!',
+    floatNetted: 'AĞA TAKILDI!',
+    floatCrit: 'KRİTİK -{dmg}!',
+    polliceTitle: 'Pollice Verso — Halkın Hükmü',
+    polliceText: '<strong>{name}</strong> kızıl kumda kanlar içinde diz çöktü. Amfitiyatro sessizliğe gömüldü; tüm gözler senin elinde.',
+    polliceKill: '👎 Başparmak Aşağı — İnfaz Et!<br><small style="font-weight:400">+40 Dinar · +8 Şan · Kana susamış tezahürat</small>',
+    polliceSpare: '👍 Başparmak Yukarı — Bağışla!<br><small style="font-weight:400">+12 Takım Sadakati · +10 Şan · Merhamet takdir edildi</small>',
+    polliceKillNote: 'Yenik şampiyon kükreyen tribünler önünde infaz edildi.',
+    polliceSpareNote: 'Düşen savaşçı bağışlandı, büyük saygı kazanıldı.',
+    victoryTitle: '🏛️ Kumda Zafer!',
+    defeatTitle: '🩸 Arenada Kırıldık',
+    defeatPenalty: 'Okulun kapılardan aksayarak uzaklaşıyor (lanistaya -40 Dinar rüşvet).',
+    squadAftermath: 'Savaş Sonrası Durum',
+    statusSurvived: 'Hayatta Kaldı',
+    statusWounded: 'Ağır Yaralı',
+    statusKia: 'ARENADA ŞEHİT DÜŞTÜ',
+    detailFell: 'Kalıcı olarak öldü ({kills} kariyer zaferi)',
+    ordersSummary: 'Bu maçta itaat edilen emirler: {obeyed} / {given} ({defied} kez karşı çıkıldı).',
+    continueBtn: 'Devam Et →',
+    lootBadge: 'Ganimet: {name}',
+
+    // Commands
+    cmd_attack: 'SALDIR!',
+    cmd_defend: 'SAVUN!',
+    cmd_focus: 'ODAKLAN!',
+    cmd_retreat: 'GERİ ÇEKİL!',
+    cmd_protect: 'KORU!',
+    cmd_finish: 'BİTİR ONU!',
+    cmd_hold: 'POZİSYON TUT!',
+
+    // Obedience Reasons
+    reason_dis: 'Disiplin',
+    reason_loy: 'Sadakat',
+    reason_mor: 'Moral',
+    reason_wounded: 'Yaralı',
+    reason_lowHp: 'Düşük Can',
+    reason_outnumbered: 'Sayıca Az',
+    reason_dread: 'Arena Korkusu',
+    reason_spam: 'Aşırı Emir',
+
+    // Non-combat nodes
+    marketTitle: '⚖️ Forum Pazarı',
+    marketDesc: 'Savaşçılarını donat, yolculuk için erzak depola veya ganimetleri sat.',
+    leaveMarket: 'Bitir ve Ludus’a Dön →',
+    buyFoodBtn: '🍞 10 Erzak Al (22 Dinar)',
+    buyFeastPackBtn: '🍖 20 Büyük Kumanya Al (40 Dinar)',
+    merchantStock: 'Tüccar Tezgâhı',
+    soldOut: 'Tükendi!',
+    buyPrice: 'Satın Al ({cost} Dinar)',
+    sellArmoryTitle: 'Cephanelikten Sat (%50 Değer)',
+    sellPrice: 'Sat (+{val} Dinar)',
+    notEnoughGold: 'Yeterli Dinar yok.',
+    purchasedToast: '{name} satın alındı! Ludus Cephaneliğinden kuşandır.',
+    soldToast: '{name} {val} Dinar karşılığında satıldı.',
+
+    forgeTitle: '⚒️ Faber Demirhanesi',
+    forgeDesc: 'Usta Romalı demirciler herhangi bir silahı veya zırhı +3 seviyesine kadar güçlendirebilir.',
+    leaveForge: 'Demirhaneden Ayrıl →',
+    equippedBy: '{name} kuşanmış',
+    inArmoryChest: 'Cephanelik Sandığında',
+    maxTempered: 'Azami Su Verilmiş (+3)',
+    temperBtn: 'Güçlendir ({cost} Dinar)',
+    forgedToast: '{name} dövüldü!',
+
+    medicusTitle: '♨️ Roma Hamamı ve Asklepios Tapınağı',
+    medicusDesc: 'Buharlı şifalı sular, usta İskenderiyeli cerrahlar ve yorgun gladyatörler için kutsal kutsamalar.',
+    leaveMedicus: 'Hamamdan Ayrıl →',
+    squadSalveBtn: '♨️ Ücretsiz Termal Banyo (Herkese +%35 Can ve -30 YOR)',
+    thermalDoneBtn: '♨️ Banyo Yapıldı',
+    buyMedSupBtn: '🙏 Asklepios Kutsaması (-55 Dinar: {name} +10 Maks Can ve +1 Dayanıklılık)',
+    soundMindBody: 'Sağlam Zihin ve Beden',
+    mendInjuriesBtn: 'İndirimli Ameliyat (15 Dinar: Tüm Yaralar + Tam Can)',
+    calmTraumaBtn: 'Travmayı Yatıştır (15 Dinar)',
+    patchUpBtn: 'Tam Pansuman (12 Dinar)',
+    squadRenewed: 'Buharlı şifalı sular tüm takımı yeniledi!',
+    injuriesMended: '{name} adlı savaşçının tüm yaraları ve travmaları iyileşti.',
+    mindSteadied: '{name} adlı savaşçının zihni yatıştı.',
+    blessingToast: 'Asklepios {name} adlı savaşçıyı kutsadı (+10 Maks Can, +1 Dayanıklılık)!',
+
+    recruitTitle: '⛓️ Capua Köle Pazarı',
+    recruitDesc: 'Esirleri ve rütbesi sökülmüş askerleri incele. Kadro kapasitesi: {count}/5.',
+    leaveAuction: 'Mezattan Ayrıl →',
+    rosterFullWarn: 'Kadron dolu (5/5). Yeni bir savaşçı almak için aşağıdan birini serbest bırak.',
+    hiddenTrait: '? Gizli Özellik',
+    recruitBtn: 'İşe Al ({cost} Dinar)',
+    releaseTitle: 'Mevcut Bir Gladyatörü Serbest Bırak',
+    releaseBtn: '{name} Serbest Bırak',
+    recruitedToast: '{name} kadroya katıldı ({trait} özelliği açığa çıktı)!',
+    cannotDismissLast: 'Son gladyatörünü serbest bırakamazsın.',
+    releasedToast: '{name} serbest bırakıldı; teçhizatı Cephaneliğe aktarıldı.',
+
+    campusTitle: '🛡️ Campus Martius Talim Alanı',
+    campusDesc: 'İmparatorluk eğitmenleri tüm okuluna yoğun bir ortak talim yaptırır.',
+    campStrBtn: '⚔️ Ağır Mızrak Hattı (Herkese +2 Güç, +1 Savunma · +18 Yorgunluk)',
+    campAgiBtn: '🏃 Kum Engelleri (Herkese +2 Çeviklik, +2 Tecrübe · +16 Yorgunluk)',
+    campDisBtn: '🛡️ Kohort İşaretleri (Herkese +2 Disiplin, +10 Sadakat · +10 Yorgunluk)',
+    campStrToast: 'Takım +2 Güç ve +1 Savunma kazandı!',
+    campAgiToast: 'Takım +2 Çeviklik ve +2 Tecrübe kazandı!',
+    campDisToast: 'Takım +2 Disiplin ve +10 Sadakat kazandı!',
+
+    gambleTitle: '🎲 Tali ve Çukur Bahisleri',
+    gambleDesc: 'Dumanlı yağ lambaları, fildişi aşık kemiği zarları ve çıplak el çukur bahisleri.',
+    walkAway: 'Masadan Kalk →',
+    placeWager: 'Aşağıdan bir bahis seç...',
+    diceBtn: '🎲 Fildişi Tali Zar At (-35 Dinar · %48 ihtimalle 85 Dinar kazan)',
+    pitBtn: '🥊 Çukur Kavgasında {name} İçin Bahse Gir (-45 Dinar · 115 Dinar Kazan)',
+    diceWin: 'Venüs atışı! Masadan 85 Dinar süpürdün!',
+    diceLose: 'Köpek atışı... kasa gümüşünü kaptı.',
+    pitWin: '{name} rakibini yere serdi! 115 Dinar kazandın (+1 Tecrübe).',
+    pitLose: '{name} sert bir çene darbesi aldı (-16 Can) ve bahsi kaybetti.',
+
+    // Modals & End Screens
+    abandonTitle: 'Mevcut Ludus’u Terk Et?',
+    abandonDesc: 'Yeni bir sefere başlamak mevcut kaydının üzerine yazacaktır.',
+    cancelBtn: 'İptal',
+    confirmNewBtn: 'Yeni Oyun Başlat',
+    manualTitle: 'Lanista Saha Rehberi',
+    manualP1: '<strong>1. Ludus’unu Yönet:</strong> 3 savaşçıyla başla ve 5’e kadar gladyatör al. Onları günlük eğit, silah ve zırh kuşan, yaraları sar ve ikili ilişkileri takip et.',
+    manualP2: '<strong>2. Dallanan Rota:</strong> Parşömen haritada nadir ganimetler için tehlikeli Seçkin Çukurları veya daha güvenli Pazar, Demirhane ve Hekim çadırlarını seç.',
+    manualP3: '<strong>3. Kişilik Temelli Emirler:</strong> Gladyatörler kukla <em>değildir</em>! Her emrin yanında Disiplin, Sadakat, Moral, Kişilik, Yaralar ve Müttefik İlişkilerine göre hesaplanan canlı <strong>İtaat %</strong> oranı görünür. Başkaldıranlar karşılık verir ve kendi içgüdüleriyle savaşır.',
+    manualP4: '<strong>4. Arena Kısayolları:</strong> <code>Q/W/E/R/T</code> gladyatör seç · <code>A</code> TÜMÜ · <code>1–7</code> emir haykır · <code>Boşluk</code> Duraklat/Devam · Hedef için düşmana tıkla.',
+    understoodBtn: 'Anlaşıldı',
+    victoryEndTitle: '👑 İMPARATORLUK ZAFERİ!',
+    defeatEndTitle: '💀 LUDUS DÜŞTÜ',
+    victoryEndText: 'Spiculus Invictus Kolezyum zemininde yenik düştü! İmparator şerefine altın palmiyeyi kaldırıyor.',
+    defeatEndDefault: 'Okulun kızıl kumlar tarafından yutuldu.',
+    daysSurvived: 'Hayatta Kalınan Gün',
+    gloriaEarned: 'Kazanılan Şan',
+    battlesWon: 'Kazanılan Savaş',
+    totalKills: 'Toplam Leş',
+    ordersObeyedStat: 'İtaat Edilen Emir',
+    ordersDefiedStat: 'Karşı Çıkılan Emir',
+    playAgainBtn: 'Yeni Sefer Başlat',
+    starvationNote: 'Erzak tükendi! Aç kalan gladyatörler Can, Moral ve Sadakat kaybetti.',
+    healedNote: '{name} adlı savaşçının {injury} yarası iyileşti.',
+  },
+};
+
+export function t(key, params = {}) {
+  const dict = STRINGS[currentLang] || STRINGS.en;
+  let str = dict[key] ?? STRINGS.en[key] ?? key;
+  for (const [k, v] of Object.entries(params)) {
+    str = str.replaceAll(`{${k}}`, String(v));
+  }
+  return str;
+}
+
+const TRAIT_LOC_TR = {
+  brave: {
+    name: 'Cesur',
+    shortDesc: 'Yaralandığında asla sinmez; geri çekilme emirlerine direnir.',
+    obeyBarks: ['Ludus için!', 'Çelik çeliğe!', 'Kumu tutuyorum!'],
+    defyBarks: {
+      retreat: ['Romalı kaçmaz!', 'Ayakta ölürüm!'],
+      defend: ['Saldırı en gerçek kalkandır!'],
+      default: ['Kendi savaşımı kendim veririm!'],
+    },
+  },
+  cowardly: {
+    name: 'Korkak',
+    shortDesc: 'Kan akınca çabuk kaçar; savunma emirlerine hevesle uyar.',
+    obeyBarks: ['Kalkanlar yukarı!', 'Geri! Yer açın!', 'Başımı eğiyorum!'],
+    defyBarks: {
+      attack: ['Çok kalabalıklar!', 'Katliama koşmam!'],
+      finish: ['Hâlâ dişleri var — hayır!'],
+      protect: ['Herkes kendi başının çaresine baksın!'],
+      default: ['Yaşamak istiyorum, Lanista!'],
+    },
+  },
+  arrogant: {
+    name: 'Kibirli',
+    shortDesc: 'Tedbir ve geri çekilmeyi hor görür; tek başına şöhret arar.',
+    obeyBarks: ['Bir ustayı izle.', 'O zaten öldü.', 'Yetişmeye çalış!'],
+    defyBarks: {
+      defend: ['Kalkanlar zayıflar içindir!', 'Solucanların önünde neden eğileyim?'],
+      retreat: ['Geri çekilmek mi?! Bana hakaret ediyorsun!', 'Asla sırtımı dönmem!'],
+      protect: ['Kendi nefesini kendi kazansın!'],
+      default: ['Tasmaya ihtiyacım yok, Lanista!'],
+    },
+  },
+  disciplined: {
+    name: 'Disiplinli',
+    shortDesc: 'Kemiklerine kadar talimli; ağır baskı altında bile emre uyar.',
+    obeyBarks: ['Emir anlaşıldı!', 'Kalkan kilitlendi!', 'Sözün üzerine, Lanista!'],
+    defyBarks: { default: ['Duruşum şu an bozulamaz!'] },
+  },
+  bloodthirsty: {
+    name: 'Kana Susamış',
+    shortDesc: 'Katliam için yaşar; kan akarken geri çekilme ve merhameti reddeder.',
+    obeyBarks: ['Daha fazla kan!', 'Onları deş!', 'Kimse sağ çıkmayacak!'],
+    defyBarks: {
+      retreat: ['Bırak kanasın!', 'Demir tadı aldım — durmayacağım!'],
+      defend: ['Boğazı açıkken neden bekleyeyim?!'],
+      hold: ['Kılıcım susadı — ilerliyorum!'],
+      default: ['Kan, kan ister!'],
+    },
+  },
+  loyal: {
+    name: 'Sadık',
+    shortDesc: 'Ludus’a adanmış; en tehlikeli emirlere bile tereddütsüz uyar.',
+    obeyBarks: ['Hanemiz için!', 'Yanındayım efendim!', 'Onurum üzerine!'],
+    defyBarks: {
+      retreat: ['Kardeşlerimizi terk etmeyeceğim!'],
+      default: ['Affet beni — önce vurmalıyım!'],
+    },
+  },
+  rebellious: {
+    name: 'Asi',
+    shortDesc: 'Zincirden ve otoriteden nefret eder; doğrudan emirlere sıkça karşı çıkar.',
+    obeyBarks: ['Pekâlâ... bu seferlik.', 'Sadece ben de ölmesini istediğim için.'],
+    defyBarks: {
+      hold: ['Düdükle emir almam!'],
+      defend: ['Benim yerime sen kanamıyorsun, Lanista!'],
+      retreat: ['Ne zaman koşacağımı bana söyleme!'],
+      default: ['Nasıl istersem öyle savaşırım!'],
+    },
+  },
+  tactical: {
+    name: 'Taktikçi',
+    shortDesc: 'Mesafe ve açıkları okur; Odaklan, Pozisyon Tut ve Koru’da ustadır.',
+    obeyBarks: ['Yan kanadı sıkıştırıyorum!', 'Açıyı kapatıyorum.', 'Akıllıca emir, Lanista.'],
+    defyBarks: {
+      attack: ['Körlemesine hücum intihardır — gardı tutuyorum!'],
+      finish: ['Bu bir tuzak — açığını bekliyorum!'],
+      default: ['Yan kanatta daha iyi açı var!'],
+    },
+  },
+  aggressive: {
+    name: 'Saldırgan',
+    shortDesc: 'Amansız ileri baskı; Saldır ve Bitir Onu emirlerini sever.',
+    obeyBarks: ['İleri!', 'Hatlarını kırın!', 'Kumu ez!'],
+    defyBarks: {
+      defend: ['Geri adım yok — vuruyorum!'],
+      hold: ['Yerinde durmak ölüm getirir!'],
+      retreat: ['Nefesim varken asla!'],
+      default: ['Daima ileri!'],
+    },
+  },
+  cautious: {
+    name: 'Temkinli',
+    shortDesc: 'Pervasız hücumlardansa hayatta kalmaya ve gard disiplinine değer verir.',
+    obeyBarks: ['Kaburgayı koruyorum.', 'Dengeli tempo.', 'Ölçülü çelik.'],
+    defyBarks: {
+      attack: ['Çok açığım — gardımı koruyorum!'],
+      finish: ['Kılıcı düşene kadar bekle!'],
+      default: ['Sabır adamı hayatta tutar.'],
+    },
+  },
+};
+
+export function getTraitLoc(traitObj) {
+  if (!traitObj) return { name: '', shortDesc: '', obeyBarks: [], defyBarks: {} };
+  if (currentLang === 'tr' && TRAIT_LOC_TR[traitObj.id]) {
+    return TRAIT_LOC_TR[traitObj.id];
+  }
+  return traitObj;
+}
+
+const STYLE_TR = {
+  'Pit Recruit': 'Çukur Acemisi',
+  'Iron Wall': 'Demir Duvar',
+  'Blood Reaper': 'Kan Biçicisi',
+  'Arena Tactician': 'Arena Taktikçisi',
+  'Agile Duelist': 'Çevik Düellocu',
+  'Titan Breaker': 'Titan Kıran',
+  'Seasoned Veteran': 'Kıdemli Gazi',
+};
+
+export function getStyleLabel(style) {
+  return currentLang === 'tr' ? (STYLE_TR[style] || style) : style;
+}
+
+const REL_TR = {
+  'Sworn Brothers': { label: 'Kan Kardeşi', effect: '+%28 Koru itaati ve savaşta kurtarma' },
+  'Companions': { label: 'Yoldaş', effect: '+%12 Koru itaati' },
+  'Neutral': { label: 'Nötr', effect: 'Etki yok' },
+  'Rivals': { label: 'Rakip', effect: '-%25 Koru itaati' },
+  'Bitter Enemies': { label: 'Kanlı Düşman', effect: '-%45 Koru itaati; yardımı reddedebilir' },
+};
+
+export function getRelLoc(info) {
+  if (currentLang === 'tr' && REL_TR[info.label]) {
+    return { ...info, ...REL_TR[info.label] };
+  }
+  return info;
+}
+
+const DRILL_TR = {
+  strength: { name: 'Palus Ağır Vuruşları', desc: 'Ham güç için ağır meşe direklerini doğra.', effectText: '+1 Güç, +1 Tecrübe' },
+  endurance: { name: 'Kum Çuvalı Koşusu', desc: 'Öğle güneşi altında ağırlıklı turlar koş.', effectText: '+1 Dayanıklılık, +5 Maks Can' },
+  weapon: { name: 'Kılıç ve Keskinlik Ustalığı', desc: 'Zamanlama, menzil ve ölümcül açıklıkları keskinleştir.', effectText: '+1 Güç veya Çeviklik, +2 Tecrübe' },
+  defense: { name: 'Scutum Duvarı Talimi', desc: 'Ağır darbeleri em ve kalkan duruşunu kilitle.', effectText: '+1 Savunma, +1 Disiplin' },
+  agility: { name: 'Çukur Ayak Oyunu', desc: 'Gevşek kumda sallanan tahta sarkaçlardan sıyrıl.', effectText: '+1 Çeviklik, +1 Zekâ' },
+  tactics: { name: 'Doctore Taktik Tahtası', desc: 'Arena dizilişlerini ve emir işaretlerini çalış.', effectText: '+1 Zekâ, +1 Disiplin, +4 Sadakat' },
+  sparring: { name: 'Tahta Kılıç İdmanı', desc: 'Seçilen takım arkadaşıyla canlı idman. Beceri ve bağ kurar.', effectText: 'İkisine +2 Tecrübe, Bağ +/-' },
+};
+
+export function getDrillLoc(drill) {
+  if (currentLang === 'tr' && DRILL_TR[drill.id]) {
+    return { ...drill, ...DRILL_TR[drill.id] };
+  }
+  return drill;
+}
+
+const INJURY_TR = {
+  sprained_knee: 'Burkulmuş Diz',
+  cracked_ribs: 'Çatlak Kaburga',
+  gashed_shoulder: 'Yaralı Kılıç Kolu',
+  concussed: 'Çınlayan Kafa',
+};
+const TRAUMA_TR = {
+  blood_dread: 'Arena Dehşeti',
+  shell_shock: 'Ağ Fobisi',
+};
+const SCAR_TR = {
+  'Cheek Slash': 'Yanak Kesiği',
+  'Broken Nose': 'Kırık Burun',
+  'Brow Cleave': 'Kaş Yarığı',
+  'Shoulder Brand': 'Omuz Dağı',
+  'Jaw Notch': 'Çene Çentiği',
+  'Chest X-Scar': 'Göğüs Çarpı İzi',
+  'Branded Flank': 'Dağlanmış Yan',
+};
+
+export function getInjuryName(inj) {
+  return currentLang === 'tr' ? (INJURY_TR[inj.id] || inj.name) : inj.name;
+}
+export function getTraumaName(tr) {
+  return currentLang === 'tr' ? (TRAUMA_TR[tr.id] || tr.name) : tr.name;
+}
+export function getScarName(scar) {
+  return currentLang === 'tr' ? (SCAR_TR[scar] || scar) : scar;
+}
+
+const RARITY_LABELS = {
+  en: {
+    common: 'Common',
+    tempered: 'Uncommon',
+    masterwork: 'Rare',
+    epic: 'Epic',
+    relic: 'Legendary',
+  },
+  tr: {
+    common: 'Sıradan',
+    tempered: 'Kaliteli',
+    masterwork: 'Ender',
+    epic: 'Destansı',
+    relic: 'Efsanevi',
+  },
+};
+
+const WEAPON_NAMES = {
+  en: {
+    gladius: { name: 'Gladius', desc: 'Balanced blade with tower shield; staggers foes on block.' },
+    dual_sicae: { name: 'Sica', desc: 'Rapid curved blades; inflicts bleeding wounds.' },
+    spear: { name: 'Hasta', desc: 'Long-reach spear; interrupts charging foes when Holding.' },
+    trident_net: { name: 'Trident', desc: 'Casts a weighted net to snare foes in place.' },
+    heavy_axe: { name: 'Dolabra', desc: 'Two-handed battle axe; crushes shields and staggers through blocks.' },
+    daggers: { name: 'Pugio', desc: 'Blindingly fast dagger; lethal critical strikes vs distracted targets.' },
+  },
+  tr: {
+    gladius: { name: 'Gladius', desc: 'Dengeli kılıç ve kule kalkanı; blokta rakibi sendeletir.' },
+    dual_sicae: { name: 'Sica', desc: 'Hızlı eğri bıçak; kanamalı yaralar açar.' },
+    spear: { name: 'Hasta Mızrağı', desc: 'Uzun mızrak; Pozisyon Tutarken hücum edenleri durdurur.' },
+    trident_net: { name: 'Zıpkın', desc: 'Rakipleri yerine sabitleyen ağırlıklı ağ fırlatır.' },
+    heavy_axe: { name: 'Savaş Baltası', desc: 'Çift elli balta; kalkanları parçalar ve blokları yararak sersemletir.' },
+    daggers: { name: 'Hançer', desc: 'Göz açıp kapayıncaya kadar hızlı; dikkati dağılmış hedeflere ölümcül kritik.' },
+  },
+};
+
+const ARMOR_NAMES = {
+  en: {
+    light: { name: 'Galerus', desc: 'Minimal bronze shoulder guard; maximum footwork and endurance.' },
+    medium: { name: 'Lorica Squamata', desc: 'Bronze scale harness and crested helm; reliable all-rounder.' },
+    heavy: { name: 'Lorica Segmentata', desc: 'Heavy banded iron plate and full visor; built to endure.' },
+  },
+  tr: {
+    light: { name: 'Deri Galerus', desc: 'Asgari bronz omuzluk; azami çeviklik ve dayanıklılık.' },
+    medium: { name: 'Bronz Lorica', desc: 'Bronz pullu zırh ve sorguçlu miğfer; dengeli koruma.' },
+    heavy: { name: 'Demir Segmentata', desc: 'Ağır şerit demir plaka ve tam vizör; dayanmak için yapılmış.' },
+  },
+};
+
+const PERK_TEXTS = {
+  en: {
+    minor_crit: '+5% Crit Chance',
+    minor_block: '+5% Block Chance',
+    minor_hp: '+10 Max HP',
+    keen: 'Keen: +10–14% Crit Chance',
+    swift: 'Swift: +12–16% Attack Speed',
+    bulwark: 'Bulwark: +10–14% Block Chance',
+    stalwart: 'Stalwart: +22–32 Max HP',
+    disciplined: 'Veteran Trim: +2–3 Discipline',
+    lifesteal: '★ Sanguine Edge: Heals 18% of damage dealt',
+    execute: '★ Caesar’s Verdict: +35% DMG vs foes below 45% HP',
+    thunder: '★ Mars’s Fury: 25% chance on hit to stagger foe',
+    aegis: '★ Aegis of Rome: +15% Block & +15 starting Morale',
+    unbroken: '★ Unbroken Legion: -25% damage taken below 40% HP',
+  },
+  tr: {
+    minor_crit: '+%5 Kritik Şansı',
+    minor_block: '+%5 Blok Şansı',
+    minor_hp: '+10 Maks Can',
+    keen: 'Keskin: +%10–14 Kritik Şansı',
+    swift: 'Çevik: +%12–16 Saldırı Hızı',
+    bulwark: 'Siper: +%10–14 Blok Şansı',
+    stalwart: 'Sağlam: +22–32 Maks Can',
+    disciplined: 'Gazi İşlemesi: +2–3 Disiplin',
+    lifesteal: '★ Kanlı Keskinlik: Verilen hasarın %18’ini can olarak yeniler',
+    execute: '★ Sezar’ın Hükmü: %45 can altındaki rakiplere +%35 hasar',
+    thunder: '★ Mars’ın Öfkesi: Vuruşta %25 ihtimalle rakibi sersemletir',
+    aegis: '★ Roma Kalkanı: +%15 Blok ve savaşa +15 Moral ile başlar',
+    unbroken: '★ Kırılmaz Lejyon: %40 can altında -%25 hasar alır',
+  },
+};
+
+export function getRarityLabel(rarObjOrId) {
+  const id = typeof rarObjOrId === 'string' ? rarObjOrId : rarObjOrId?.id || 'common';
+  return (RARITY_LABELS[currentLang] || RARITY_LABELS.en)[id] || id;
+}
+
+export function renderRarityBadge(rarityId = 'common') {
+  const label = getRarityLabel(rarityId);
+  return `<span class="rarity-pill rarity-pill-${rarityId}">${label}</span>`;
+}
+
+export function getItemName(item) {
+  if (!item) return '';
+  const lang = currentLang === 'tr' ? 'tr' : 'en';
+  const rarId = item.rarity || 'common';
+  const rarLabel = RARITY_LABELS[lang][rarId] || '';
+  const rarPrefix = rarId !== 'common' && rarLabel ? `${rarLabel} ` : '';
+  const upg = item.upgradeLevel > 0 ? ` +${item.upgradeLevel}` : '';
+  if (item.slot === 'weapon') {
+    const base = WEAPON_NAMES[lang][item.archetype]?.name || item.name;
+    return `${rarPrefix}${base}${upg}`.trim();
+  }
+  const base = ARMOR_NAMES[lang][item.armorClass]?.name || item.name;
+  return `${rarPrefix}${base}${upg}`.trim();
+}
+
+export function getItemDesc(item) {
+  if (!item) return '';
+  const lang = currentLang === 'tr' ? 'tr' : 'en';
+  if (item.slot === 'weapon') return WEAPON_NAMES[lang][item.archetype]?.desc || item.specialDesc || '';
+  return ARMOR_NAMES[lang][item.armorClass]?.desc || item.desc || '';
+}
+
+export function getItemPerkLines(item) {
+  if (!item) return [];
+  const dict = PERK_TEXTS[currentLang] || PERK_TEXTS.en;
+  const lines = [];
+  if (item.perkId && dict[item.perkId]) lines.push(dict[item.perkId]);
+  if (item.passiveId && dict[item.passiveId]) lines.push(dict[item.passiveId]);
+  return lines;
+}
+
+const NODE_META_TR = {
+  start: { label: 'Ludus Kapısı', desc: 'Gladyatör okulun Via Appia boyunca yola çıkıyor.' },
+  arena: { label: 'Arena Dövüşü', desc: 'Rakip bir Ludus’a karşı kum dövüşü. Dinar ve Şan kazandırır.' },
+  elite: { label: 'Seçkin Çukur', desc: 'Su verilmiş/usta işi ganimetler ve yüksek Şan sunan ölümcül şampiyonlar.' },
+  market: { label: 'Forum Pazarı', desc: 'Silah, zırh ve erzak satın al ya da ganimet sat.' },
+  blacksmith: { label: 'Faber Demirhanesi', desc: 'Mevcut silah ve zırhları (+1 ile +3 arası) güçlendir.' },
+  medicus: { label: 'Roma Hamamı', desc: 'Ücretsiz şifalı sular, indirimli ameliyat ve Asklepios kutsamaları.' },
+  recruit: { label: 'Köle Pazarı', desc: 'Kadronu güçlendirmek için yeni gladyatörleri incele ve satın al.' },
+  training: { label: 'Campus Talim Alanı', desc: 'Bonus özellik kazandıran yüksek yoğunluklu takım talimleri.' },
+  event: { label: 'Yol Karşılaşması', desc: 'Öngörülemez Roma entrikaları, pazarlıklar veya ikilemler.' },
+  gamble: { label: 'Tali ve Çukur Bahisleri', desc: 'Roma aşık kemiği zarlarında veya yan çukur dövüşlerinde Dinar riske at.' },
+  boss: { label: 'Kolezyum Finalleri', desc: 'Nihai zafer için İmparator’un huzurunda Spiculus Invictus ile yüzleş.' },
+};
+
+export function getNodeMetaLoc(type, fallbackMeta) {
+  if (currentLang === 'tr' && NODE_META_TR[type]) return NODE_META_TR[type];
+  return fallbackMeta;
+}
+
+const SCHOOL_TR = {
+  iron_phalanx: { subtitle: 'Demir Falanks', doctrine: 'Disiplinli kalkan duvarları ve mızrak menzili. Önden yarması zordur; yanlardan kuşat.' },
+  thracian_hounds: { subtitle: 'Çılgın Çukur Yağmacıları', doctrine: 'Amansız saldırgan hücumlar ve kanatan bıçaklar. İnce zırhlarını cezalandır.' },
+  house_aurelius: { subtitle: 'Yaldızlı Düellocular', doctrine: 'Geri çekilmeyi reddeden ve tekil zafer kovalayan kibirli soylu şampiyonlar.' },
+  neapolis_casters: { subtitle: 'Taktikçi Ağcılar', doctrine: 'Ağlar, zıpkınlar ve hızlı hançerler. Dalmadan önce yanlarını kolla.' },
+  capuan_butchers: { subtitle: 'Asi Ağır Baltacılar', doctrine: 'Kalkanları parçalayan vahşi çift elli baltalar, ancak disiplinleri kırılgandır.' },
+  praetorian_auxilia: { subtitle: 'İmparatorluk Muhafız Birliği', doctrine: 'Çelik gibi morali ve keskin silahlarıyla Roma’ya sadık seçkin savaşçılar.' },
+};
+
+export function getSchoolLoc(school) {
+  if (!school) return { subtitle: '', doctrine: '' };
+  if (currentLang === 'tr' && SCHOOL_TR[school.id]) {
+    return { ...school, ...SCHOOL_TR[school.id] };
+  }
+  return school;
+}
+
+const TOOLTIPS = {
+  en: {
+    tip_str: {
+      title: 'Strength (STR)',
+      body: 'Increases raw melee weapon damage (+0.85 DMG per point). Reaching 13+ helps evolve into the Titan Breaker combat style (+3 DMG).',
+    },
+    tip_agi: {
+      title: 'Agility (AGI)',
+      body: 'Boosts arena movement speed, attack speed, and critical strike chance (+0.7% CRIT per point). High AGI unlocks the Agile Duelist style.',
+    },
+    tip_end: {
+      title: 'Endurance (END)',
+      body: 'Raises Maximum HP (+4.5 HP per point) and Maximum Stamina (+3 per point). Also improves survival odds during post-down Death Saves!',
+    },
+    tip_def: {
+      title: 'Defense (DEF)',
+      body: 'Reduces incoming damage through armor mitigation and raises Block Chance (+1.4% BLK per point). High DEF with heavy armor forms the Iron Wall style.',
+    },
+    tip_int: {
+      title: 'Intelligence (INT)',
+      body: 'Reflects tactical awareness in the pit. Reaching 12+ unlocks the Arena Tactician combat style (+6% CRIT chance).',
+    },
+    tip_dis: {
+      title: 'Discipline (DIS)',
+      body: 'Crucial for command obedience! Every point above 10 adds +2.5% chance that your gladiator obeys tactical orders under pressure.',
+    },
+    tip_agg: {
+      title: 'Aggression (AGG)',
+      body: 'Drives relentless offense. Reaching 13+ evolves into the Blood Reaper style (+3 DMG) and encourages ruthless attacks.',
+    },
+    tip_exp: {
+      title: 'Experience (EXP)',
+      body: 'Gained from training drills, sparring, and arena victories (+2 EXP per bout +1 per kill). At 2+ EXP a fighter sheds the Pit Recruit rank and unlocks specialized Combat Styles.',
+    },
+    tip_dmg: {
+      title: 'Damage (DMG)',
+      body: 'Base strike damage combining Weapon DMG, Strength, Combat Style bonus, and Fatigue penalty (reduced -8% at 50+ FTG or -20% at 75+ FTG).',
+    },
+    tip_spd: {
+      title: 'Attack Speed (SPD)',
+      body: 'Strikes per second in real-time combat. Scales with Weapon Speed, Agility, Swift affixes, and Fatigue.',
+    },
+    tip_blk: {
+      title: 'Block Chance (BLK)',
+      body: 'Chance to negate an incoming strike completely with shield or guard. Boosted further by DEFEND! (+34%) and HOLD! (+18%) orders.',
+    },
+    tip_crit: {
+      title: 'Critical Chance (CRIT)',
+      body: 'Chance to deal 1.55× damage with heavy knockback. Boosted by Agility, weapons, Keen perks, and FINISH HIM! (+12%).',
+    },
+    tip_mov: {
+      title: 'Movement Speed (MOV)',
+      body: 'How fast the gladiator crosses the sand. Scales with Agility and Armor weight (Light 112%, Medium 100%, Heavy 86%).',
+    },
+    tip_hp: {
+      title: 'Health (HP)',
+      body: 'If a gladiator drops to 0 HP in the arena, they collapse and face a Death Save—risking grievous scars, injuries, trauma, or permanent death! Recover HP via Rest, Bath & Wine, Squad Feast, or winning battles.',
+    },
+    tip_mor: {
+      title: 'Morale (MOR)',
+      body: 'Current battle spirit. Higher Morale improves command obedience (+0.28% per point above 55). Drops from starvation, defeats, or losing friends; rises from victories, feasts, and baths.',
+    },
+    tip_ftg: {
+      title: 'Fatigue (FTG)',
+      body: 'Builds up from training drills (+12–24) and battles (+16). At 50%+ FTG combat stats drop -8%; at 75%+ they drop -20%. Drilling above 68% FTG risks overtraining injuries! Lower it with Rest, Bath & Wine, or marching.',
+    },
+    tip_stamina: {
+      title: 'Stamina (ST)',
+      body: 'Spent on every weapon swing in real-time combat. Regenerates slowly while fighting and rapidly when ordered to DEFEND! or RETREAT!.',
+    },
+    tip_loyalty: {
+      title: 'Loyalty',
+      body: 'Devotion to you as Lanista. Directly boosts command obedience (+0.45% per point above 55). Raised by fair treatment, feasts, and honorable choices.',
+    },
+    tip_style: {
+      title: 'Combat Style',
+      body: 'Evolves automatically once EXP reaches 2+ based on your fighter’s highest attributes and traits: Iron Wall (+8% BLK), Blood Reaper / Titan Breaker (+3 DMG), or Arena Tactician / Agile Duelist (+6% CRIT).',
+    },
+    tip_gold: {
+      title: 'Denarii (Gold)',
+      body: 'Roman silver coin used to buy weapons, armor, and food at Markets, temper gear at Forges, recruit new fighters, and pay for Bath & Wine or Surgeons.',
+    },
+    tip_food: {
+      title: 'Food Rations',
+      body: 'Consumed daily when marching to a new map destination (1 Food per living gladiator). You can also spend 6 Food for a Squad Feast (+20% HP & +8 Morale to all). Running out causes starvation!',
+    },
+    tip_gloria: {
+      title: 'Gloria (Fame)',
+      body: 'Your Ludus’s renown across Rome, earned by winning arena bouts, pleasing crowds, and honorable deeds.',
+    },
+    tip_favor: {
+      title: 'Favor Populi (Crowd Favor)',
+      body: 'Measures how thrilled the amphitheater crowd is! Rises on kills, crits, and bold defiance; drops on prolonged retreats. Reaching 82+ triggers the ROAR OF ROME (+35 Denarii & team Morale surge)!',
+    },
+  },
+  tr: {
+    tip_str: {
+      title: 'Güç (STR)',
+      body: 'Yakın dövüş silah hasarını artırır (puan başına +0.85 Hasar). 13+ Güç, Titan Kıran dövüş stilini (+3 Hasar) açmaya yardımcı olur.',
+    },
+    tip_agi: {
+      title: 'Çeviklik (AGI)',
+      body: 'Arenadaki hareket hızını, saldırı hızını ve kritik vuruş şansını (puan başına +%0.7 Kritik) artırır. Yüksek Çeviklik, Çevik Düellocu stilini açar.',
+    },
+    tip_end: {
+      title: 'Dayanıklılık (END)',
+      body: 'Azami Canı (puan başına +4.5 Can) ve Azami Kondisyonu (+3) yükseltir. Ayrıca savaşta düştükten sonraki Ölüm Zarından sağ çıkma şansını artırır!',
+    },
+    tip_def: {
+      title: 'Savunma (DEF)',
+      body: 'Zırh hasar azaltmasını ve Blok Şansını (puan başına +%1.4 Blok) artırır. Ağır zırhla birleştiğinde Demir Duvar stilini oluşturur.',
+    },
+    tip_int: {
+      title: 'Zekâ (INT)',
+      body: 'Arenadaki taktiksel farkındalığı temsil eder. 12+ Zekâ, Arena Taktikçisi stilini (+%6 Kritik şansı) açar.',
+    },
+    tip_dis: {
+      title: 'Disiplin (DIS)',
+      body: 'Emirlere itaat için en kritik özelliktir! 10 üzerindeki her puan, savaşçının baskı altında emirlerine itaat etme olasılığını +%2.5 artırır.',
+    },
+    tip_agg: {
+      title: 'Saldırganlık (AGG)',
+      body: 'Amansız hücum dürtüsü sağlar. 13+ Saldırganlık, Kan Biçicisi stilini (+3 Hasar) açar ve acımasız saldırıları teşvik eder.',
+    },
+    tip_exp: {
+      title: 'Tecrübe (EXP)',
+      body: 'Talimlerden, idmanlardan ve arena zaferlerinden kazanılır (maç başına +2, leş başına +1). 2+ Tecrübeye ulaşan savaşçı Çukur Acemisi rütbesinden çıkıp uzman Dövüş Stilleri kazanır.',
+    },
+    tip_dmg: {
+      title: 'Hasar (DMG)',
+      body: 'Silah hasarı, Güç, Dövüş Stili bonusu ve Yorgunluk cezasının birleşimidir (50+ YOR’da -%8, 75+ YOR’da -%20 düşer).',
+    },
+    tip_spd: {
+      title: 'Saldırı Hızı (SPD)',
+      body: 'Gerçek zamanlı savaşta saniye başına vuruş sayısı. Silah hızı, Çeviklik, Çevik efsunları ve Yorgunluğa bağlıdır.',
+    },
+    tip_blk: {
+      title: 'Blok Şansı (BLK)',
+      body: 'Gelen bir saldırıyı kalkan veya gard ile tamamen savuşturma şansı. SAVUN! (+%34) ve POZİSYON TUT! (+%18) emirleriyle artar.',
+    },
+    tip_crit: {
+      title: 'Kritik Şansı (CRIT)',
+      body: '1.55× hasar vurup rakibi geri savurma şansı. Çeviklik, silahlar, Keskin özellikleri ve BİTİR ONU! (+%12) emriyle artar.',
+    },
+    tip_mov: {
+      title: 'Hareket Hızı (MOV)',
+      body: 'Gladyatörün kumda koşma hızı. Çeviklik ve Zırh ağırlığına bağlıdır (Hafif %112, Orta %100, Ağır %86).',
+    },
+    tip_hp: {
+      title: 'Can (HP)',
+      body: 'Arenada 0 Cana düşen gladyatör yere yığılır ve Ölüm Zarı atar — ağır yaralar, kalıcı izler, travma veya kalıcı ölüm riski taşır! Dinlen, Hamam ve Şarap, Takım Ziyafeti veya zaferlerle iyileşir.',
+    },
+    tip_mor: {
+      title: 'Moral (MOR)',
+      body: 'Anlık savaş ruhu. Yüksek Moral emir itaatini artırır (55 üzerindeki her puan +%0.28). Açlık, yenilgiler veya arkadaş kaybıyla düşer; zafer, ziyafet ve hamamla yükselir.',
+    },
+    tip_ftg: {
+      title: 'Yorgunluk (YOR)',
+      body: 'Talim (+12–24) ve savaş (+16) ile birikir. %50+ YOR’da savaş gücü -%8, %75+ YOR’da -%20 düşer. %68 üzerinde talim yapmak sakatlanma riski taşır! Dinlen, Hamam ve Şarap veya yürüyüşle azalır.',
+    },
+    tip_stamina: {
+      title: 'Kondisyon (ST)',
+      body: 'Gerçek zamanlı savaşta her silah savuruşunda harcanır. Dövüşürken yavaşça, SAVUN! veya GERİ ÇEKİL! emirlerinde ise hızla yenilenir.',
+    },
+    tip_loyalty: {
+      title: 'Sadakat',
+      body: 'Lanista olarak sana olan bağlılık. Emir itaatini doğrudan artırır (55 üzerindeki her puan +%0.45). Adil yönetim, ziyafetler ve onurlu kararlarla yükselir.',
+    },
+    tip_style: {
+      title: 'Dövüş Stili',
+      body: 'Tecrübe 2+ olduğunda savaşçının en güçlü özelliklerine göre otomatik evrilir: Demir Duvar (+%8 Blok), Kan Biçicisi / Titan Kıran (+3 Hasar) veya Arena Taktikçisi / Çevik Düellocu (+%6 Kritik).',
+    },
+    tip_gold: {
+      title: 'Dinar (Altın)',
+      body: 'Pazarlardan silah, zırh ve erzak almak, Demirhanede eşya güçlendirmek, yeni savaşçı kiralamak ve Hamam/Cerrah masrafları için kullanılan Roma gümüş sikkesi.',
+    },
+    tip_food: {
+      title: 'Erzak',
+      body: 'Haritada yeni bir durağa yürürken günlük tüketilir (hayattaki her gladyatör için 1 Erzak). Ayrıca 6 Erzak harcayarak Takım Ziyafeti (herkese +%20 Can ve +8 Moral) verebilirsin. Tükenirse açlık başlar!',
+    },
+    tip_gloria: {
+      title: 'Şan (Gloria)',
+      body: 'Ludus’unun Roma çapındaki ünü. Arena zaferleri, tribünleri coşturmak ve onurlu kararlarla kazanılır.',
+    },
+    tip_favor: {
+      title: 'Halkın Gözdesi (Favor Populi)',
+      body: 'Amfitiyatro kalabalığının coşkusunu ölçer! Leş, kritik vuruş ve cesur başkaldırılarla yükselir; uzun süre kaçınca düşer. 82+ puana ulaşınca ROMA’NIN KÜKREMESİ (+35 Dinar ve takım Morali) tetiklenir!',
+    },
+  },
+};
+
+export function getTooltip(key) {
+  const dict = TOOLTIPS[currentLang] || TOOLTIPS.en;
+  return dict[key] || TOOLTIPS.en[key] || null;
+}

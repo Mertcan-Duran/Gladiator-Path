@@ -1,0 +1,604 @@
+/**
+ * Pre-Battle Briefing, Real-Time 2.5D Arena Tactical HUD, Pollice Verso, and Post-Battle Summary (EN/TR).
+ */
+import { ENEMY_SCHOOLS, BOSS_ENCOUNTERS } from '../data/names.js';
+import { TRAITS } from '../data/traits.js';
+import { createWeapon, createArmor, RARITIES } from '../data/equipment.js';
+import { createGladiator } from '../engine/gladiator.js';
+import { CombatSimulation, ARENA_W, ARENA_H } from '../engine/combatSim.js';
+import { renderArena } from '../engine/arenaRenderer.js';
+import { COMMANDS, getCommandLabel } from '../engine/obedience.js';
+import { audio } from '../engine/audio.js';
+import { t, getTraitLoc, getSchoolLoc, getItemName } from '../data/i18n.js';
+
+let rafId = null;
+let keyHandler = null;
+let activeSim = null;
+
+export function destroyCombatView() {
+  if (rafId) {
+    cancelAnimationFrame(rafId);
+    rafId = null;
+  }
+  if (keyHandler) {
+    window.removeEventListener('keydown', keyHandler);
+    keyHandler = null;
+  }
+  activeSim = null;
+}
+
+function buildEnemyTeam(node) {
+  const tier = Math.max(1, node.tier || 1);
+  if (node.type === 'boss') {
+    const cfg = BOSS_ENCOUNTERS.finalBoss;
+    const boss = createGladiator({ ...cfg.boss, tier: 8, tunicColor: '#a67b2e' });
+    const escorts = cfg.escorts.map((e, i) => createGladiator({ ...e, tier: 7, name: ['Valerius', 'Nicanor', 'Draco'][i], tunicColor: '#5c2152' }));
+    return { school: { name: cfg.schoolName, subtitle: cfg.subtitle, doctrine: cfg.doctrine, bannerColor: cfg.bannerColor }, team: [boss, ...escorts], isBoss: true, isFinalBoss: true };
+  }
+  if (node.isMidBoss) {
+    const cfg = BOSS_ENCOUNTERS.midBoss;
+    const boss = createGladiator({ ...cfg.boss, tier: 4, tunicColor: '#8c1b1b' });
+    const escorts = cfg.escorts.map((e) => createGladiator({ ...e, tier: 4, tunicColor: '#591a1a' }));
+    return { school: { name: cfg.schoolName, subtitle: cfg.subtitle, doctrine: cfg.doctrine, bannerColor: cfg.bannerColor }, team: [boss, ...escorts], isBoss: true, isFinalBoss: false };
+  }
+
+  const baseSchool = ENEMY_SCHOOLS.find((s) => s.id === node.schoolId) || ENEMY_SCHOOLS[0];
+  const school = getSchoolLoc(baseSchool);
+  const isElite = node.type === 'elite';
+  const count = Math.min(4, Math.max(2, Math.floor((tier + 1) / 2) + (isElite ? 1 : 0)));
+  const team = [];
+  for (let i = 0; i < count; i++) {
+    team.push(createGladiator({
+      tier: tier + (isElite ? 1 : 0),
+      traitBias: baseSchool.traitBias,
+      weapon: baseSchool.weapons[i % baseSchool.weapons.length],
+      armor: baseSchool.armors[i % baseSchool.armors.length],
+      statBoost: isElite ? 2 : 0,
+      hpMult: isElite ? 1.15 : 0.96,
+      tunicColor: baseSchool.bannerColor,
+    }));
+  }
+  return { school, team, isBoss: false, isFinalBoss: false };
+}
+
+export function renderCombatView(root, state, node, actions) {
+  destroyCombatView();
+  const encounter = buildEnemyTeam(node);
+  const aliveRoster = state.gladiators.filter((g) => g.alive);
+  if (!aliveRoster.length) {
+    actions.triggerGameOver(t('allDied'));
+    return;
+  }
+
+  let deployedIds = aliveRoster.map((g) => g.id);
+
+  const renderBriefing = () => {
+    root.innerHTML = `
+      <div class="panel panel-bronze node-panel">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+          <div>
+            <h2>${node.type === 'boss' ? t('colosseumTitle') : node.type === 'elite' ? t('eliteTitle') : t('arenaTitle')}</h2>
+            <div class="gold-text" style="font-size:1rem;font-family:var(--font-serif)">${encounter.school.name} — ${encounter.school.subtitle}</div>
+          </div>
+          <span class="badge badge-danger">${t('stageLabel', { tier: node.tier })}/8</span>
+        </div>
+
+        <p style="font-size:0.88rem;color:var(--parchment)">${encounter.school.doctrine}</p>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+          <div class="panel" style="padding:12px">
+            <h4 style="margin-bottom:8px">${t('selectSquad', { count: deployedIds.length })}</h4>
+            <div style="display:flex;flex-direction:column;gap:6px">
+              ${aliveRoster.map((g) => {
+                const checked = deployedIds.includes(g.id);
+                return `
+                  <label class="panel" style="padding:8px;display:flex;justify-content:space-between;align-items:center;cursor:pointer;border-color:${checked ? 'var(--gold)' : 'var(--border-dim)'}">
+                    <span style="display:flex;align-items:center;gap:8px">
+                      <input type="checkbox" class="deploy-chk" value="${g.id}" ${checked ? 'checked' : ''} />
+                      <span>
+                        <strong>${g.name}</strong> <span class="muted" style="font-size:0.75rem">(${g.weapon.classLabel})</span>
+                        <div class="muted" style="font-size:0.72rem">${g.traits.map((tid) => getTraitLoc(TRAITS[tid]).name).join(' / ')}</div>
+                      </span>
+                    </span>
+                    <span style="text-align:right;font-size:0.76rem">
+                      <span class="${g.hp < g.maxHp * 0.45 ? 'crimson-text' : 'green-text'}">${Math.round(g.hp)}/${g.maxHp} HP</span>
+                      ${g.injuries.length ? `<div class="crimson-text">${t('injured')}</div>` : ''}
+                    </span>
+                  </label>
+                `;
+              }).join('')}
+            </div>
+          </div>
+
+          <div class="panel" style="padding:12px">
+            <h4 style="margin-bottom:8px">${t('scoutedEnemies', { count: encounter.team.length })}</h4>
+            <div style="display:flex;flex-direction:column;gap:6px">
+              ${encounter.team.map((e) => `
+                <div class="panel" style="padding:8px;display:flex;justify-content:space-between;align-items:center">
+                  <div>
+                    <strong class="${e.isBoss ? 'gold-text' : 'crimson-text'}">${e.isBoss ? '👑 ' : ''}${e.name}</strong>
+                    <span class="muted" style="font-size:0.74rem">(${e.weapon.classLabel})</span>
+                    <div class="muted" style="font-size:0.72rem">${e.traits.map((tid) => getTraitLoc(TRAITS[tid]).name).join(' / ')} · ${e.armor.armorClass.toUpperCase()}</div>
+                  </div>
+                  <span style="font-size:0.76rem">${e.maxHp} HP</span>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+          <div class="muted" style="font-size:0.8rem">${t('briefingTip')}</div>
+          <button class="btn btn-primary" id="btn-enter-sand" ${deployedIds.length === 0 ? 'disabled' : ''}>${t('raiseGates')}</button>
+        </div>
+      </div>
+    `;
+
+    root.querySelectorAll('.deploy-chk').forEach((chk) => {
+      chk.addEventListener('change', () => {
+        deployedIds = [...root.querySelectorAll('.deploy-chk:checked')].map((el) => el.value);
+        root.querySelector('#btn-enter-sand').disabled = deployedIds.length === 0;
+      });
+    });
+
+    root.querySelector('#btn-enter-sand')?.addEventListener('click', () => {
+      const selectedTeam = aliveRoster.filter((g) => deployedIds.includes(g.id));
+      if (!selectedTeam.length) return;
+      startLiveBattle(root, state, node, selectedTeam, encounter, actions);
+    });
+  };
+
+  renderBriefing();
+}
+
+function startLiveBattle(root, state, node, playerTeam, encounter, actions) {
+  const sim = new CombatSimulation({
+    playerTeam,
+    enemyTeam: encounter.team,
+    school: encounter.school,
+    isBoss: encounter.isBoss,
+    isFinalBoss: encounter.isFinalBoss,
+  });
+  activeSim = sim;
+
+  let selectedIds = [playerTeam[0].id];
+  let allSelected = false;
+  let targetEnemyId = encounter.team[0]?.id || null;
+  let targetAllyId = playerTeam[0]?.id || null;
+  let pendingTargetCommand = null;
+  let hoverUnitId = null;
+  let aftermathShown = false;
+
+  root.innerHTML = `
+    <div class="combat-shell">
+      <div class="panel panel-bronze combat-topbar">
+        <div style="display:flex;align-items:center;gap:10px">
+          <strong class="roman-title" style="font-size:0.95rem">${encounter.school.name}</strong>
+          <span class="badge" id="combat-alive-badge">${playerTeam.length} vs ${encounter.team.length}</span>
+        </div>
+
+        <div class="favor-meter" data-tip="tip_favor">
+          <span style="font-size:0.78rem;color:var(--parchment)">${t('favorPopuli')}</span>
+          <div class="favor-track"><div class="favor-fill" id="favor-fill" style="width:50%"></div></div>
+          <strong id="favor-val" style="font-size:0.78rem;color:var(--gold-bright)">50</strong>
+        </div>
+
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+          <span class="muted" style="font-size:0.76rem" id="shout-cd-label">${t('voiceReady')}</span>
+          <button class="btn btn-sm spd-btn" data-spd="0">${t('pauseBtn')}</button>
+          <button class="btn btn-sm spd-btn" data-spd="0.35">0.35×</button>
+          <button class="btn btn-sm spd-btn btn-gold" data-spd="1">1×</button>
+          <button class="btn btn-sm spd-btn" data-spd="1.75">1.75×</button>
+        </div>
+      </div>
+
+      <div class="arena-stage">
+        <canvas id="arena-canvas" class="arena-canvas" width="${ARENA_W}" height="${ARENA_H}"></canvas>
+      </div>
+
+      <div class="combat-bottom">
+        <div class="panel" style="padding:10px">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+            <h4 style="font-size:0.84rem">${t('yourGladiators')}</h4>
+            <button class="btn btn-sm ${allSelected ? 'btn-gold' : ''}" id="btn-select-all">${t('selectAll')}</button>
+          </div>
+          <div class="combat-squad-list" id="combat-squad-list"></div>
+        </div>
+
+        <div class="panel cmd-panel">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <h4 style="font-size:0.84rem" id="cmd-header">${t('tacticalOrders')}</h4>
+            <span class="muted" style="font-size:0.74rem" id="target-mode-hint"></span>
+          </div>
+          <div class="cmd-grid" id="cmd-grid"></div>
+        </div>
+
+        <div class="panel combat-log" id="combat-log"></div>
+      </div>
+    </div>
+  `;
+
+  const canvas = root.querySelector('#arena-canvas');
+  const squadListEl = root.querySelector('#combat-squad-list');
+  const cmdGridEl = root.querySelector('#cmd-grid');
+  const logEl = root.querySelector('#combat-log');
+  const favorFillEl = root.querySelector('#favor-fill');
+  const favorValEl = root.querySelector('#favor-val');
+  const aliveBadgeEl = root.querySelector('#combat-alive-badge');
+  const shoutCdEl = root.querySelector('#shout-cd-label');
+  const targetHintEl = root.querySelector('#target-mode-hint');
+
+  const getActiveSelection = () => {
+    const livingPlayers = sim.getLiving('player');
+    if (allSelected) return livingPlayers.map((u) => u.id);
+    const valid = selectedIds.filter((id) => livingPlayers.some((u) => u.id === id));
+    if (!valid.length && livingPlayers.length) {
+      selectedIds = [livingPlayers[0].id];
+      return selectedIds;
+    }
+    return valid;
+  };
+
+  const executeOrder = (cmdId) => {
+    const sel = getActiveSelection();
+    if (!sel.length) return;
+    if (cmdId === 'focus' && !targetEnemyId) {
+      const firstFoe = sim.getLiving('enemy')[0];
+      if (firstFoe) targetEnemyId = firstFoe.id;
+    }
+    const targetId = cmdId === 'protect' ? targetAllyId : (cmdId === 'focus' || cmdId === 'finish') ? targetEnemyId : null;
+    const res = sim.issueCommand(sel, cmdId, targetId);
+    if (!res.ok) {
+      actions.toast(res.reason);
+    } else {
+      state.stats.ordersGiven += res.results.length;
+      res.results.forEach((r) => {
+        if (r.obeyed) state.stats.ordersObeyed += 1;
+        else state.stats.ordersDefied += 1;
+      });
+    }
+    pendingTargetCommand = null;
+    updateHudDom();
+  };
+
+  const updateHudDom = () => {
+    const livingP = sim.getLiving('player');
+    const livingE = sim.getLiving('enemy');
+    const activeSel = getActiveSelection();
+    const primaryUnit = livingP.find((u) => u.id === activeSel[0]) || livingP[0] || null;
+
+    aliveBadgeEl.textContent = `${livingP.length} vs ${livingE.length}`;
+    favorFillEl.style.width = `${Math.round(sim.crowdFavor)}%`;
+    favorValEl.textContent = `${Math.round(sim.crowdFavor)}`;
+    shoutCdEl.textContent = sim.shoutCooldown > 0
+      ? t('voiceCd', { sec: sim.shoutCooldown.toFixed(1) })
+      : t('voiceReady');
+    targetHintEl.textContent = pendingTargetCommand === 'focus'
+      ? t('clickEnemyHint')
+      : pendingTargetCommand === 'protect'
+        ? t('clickAllyHint')
+        : '';
+
+    const btnAll = root.querySelector('#btn-select-all');
+    if (btnAll) btnAll.className = `btn btn-sm ${allSelected ? 'btn-gold' : ''}`;
+
+    const pUnits = sim.units.filter((u) => u.team === 'player');
+    const hotkeys = ['Q', 'W', 'E', 'R', 'T'];
+    squadListEl.innerHTML = pUnits.map((u, idx) => {
+      const isSel = activeSel.includes(u.id);
+      const hpPct = Math.max(0, Math.round((u.hp / u.maxHp) * 100));
+      const stamPct = Math.max(0, Math.round((u.stamina / u.maxStamina) * 100));
+      const stateTag = u.state !== 'alive' ? 'DOWN' : (u.order ? getCommandLabel(u.order.command) : 'AUTO');
+      return `
+        <div class="combat-unit-card ${isSel ? 'selected' : ''} ${u.state !== 'alive' ? 'downed' : ''}" data-uid="${u.id}">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <strong>[${hotkeys[idx] || ''}] ${u.source.name}</strong>
+            <span class="muted" style="font-size:0.68rem">${stateTag}</span>
+          </div>
+          <div class="mini-bar-row">
+            <span>HP</span>
+            <div class="mini-bar-track"><div class="mini-bar-fill" style="width:${hpPct}%;background:${hpPct < 35 ? '#d4372d' : '#58b86a'}"></div></div>
+            <span>${Math.round(u.hp)}</span>
+          </div>
+          <div class="mini-bar-row" data-tip="tip_stamina">
+            <span>ST</span>
+            <div class="mini-bar-track"><div class="mini-bar-fill" style="width:${stamPct}%;background:#e6b84c"></div></div>
+            <span>${Math.round(u.stamina)}</span>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    squadListEl.querySelectorAll('.combat-unit-card').forEach((card) => {
+      card.addEventListener('click', () => {
+        const uid = card.dataset.uid;
+        if (pendingTargetCommand === 'protect') {
+          targetAllyId = uid;
+          executeOrder('protect');
+          return;
+        }
+        allSelected = false;
+        selectedIds = [uid];
+        updateHudDom();
+      });
+    });
+
+    cmdGridEl.innerHTML = COMMANDS.map((c) => {
+      let chanceBadge = '';
+      if (primaryUnit) {
+        const tgt = c.id === 'protect' ? targetAllyId : targetEnemyId;
+        const forecast = sim.forecastCommand(primaryUnit, c.id, tgt);
+        const cls = forecast.chance >= 70 ? 'obey-high' : forecast.chance >= 45 ? 'obey-mid' : 'obey-low';
+        chanceBadge = `<span class="obey-pill ${cls}" title="${forecast.reasons.join(' | ')}">${forecast.chance}%</span>`;
+      }
+      const isPending = pendingTargetCommand === c.id;
+      return `
+        <button class="cmd-btn ${isPending ? 'active-target-mode' : ''}" data-cmd="${c.id}" ${sim.shoutCooldown > 0 || !primaryUnit ? 'disabled' : ''}>
+          <span><strong>[${c.key}]</strong> ${getCommandLabel(c.id)}</span>
+          ${chanceBadge}
+        </button>
+      `;
+    }).join('');
+
+    cmdGridEl.querySelectorAll('.cmd-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const cmdId = btn.dataset.cmd;
+        if (cmdId === 'focus' && sim.getLiving('enemy').length > 1) {
+          pendingTargetCommand = pendingTargetCommand === 'focus' ? null : 'focus';
+          updateHudDom();
+          return;
+        }
+        if (cmdId === 'protect' && sim.getLiving('player').length > 1) {
+          pendingTargetCommand = pendingTargetCommand === 'protect' ? null : 'protect';
+          updateHudDom();
+          return;
+        }
+        executeOrder(cmdId);
+      });
+    });
+
+    logEl.innerHTML = sim.logs.map((l) => `<div class="log-entry ${l.kind}"><strong>[${l.time}s]</strong> ${l.text}</div>`).join('');
+  };
+
+  root.querySelector('#btn-select-all')?.addEventListener('click', () => {
+    allSelected = !allSelected;
+    updateHudDom();
+  });
+
+  root.querySelectorAll('.spd-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const spd = Number(btn.dataset.spd);
+      if (spd === 0) {
+        sim.speed = sim.speed === 0 ? 1 : 0;
+        btn.textContent = sim.speed === 0 ? t('resumeCombatBtn') : t('pauseBtn');
+        root.querySelectorAll('.spd-btn').forEach((b) => b.classList.remove('btn-gold'));
+        const activeSpd = sim.speed === 0 ? '0' : '1';
+        root.querySelector(`.spd-btn[data-spd="${activeSpd}"]`)?.classList.add('btn-gold');
+      } else {
+        sim.speed = spd;
+        const pauseBtn = root.querySelector('.spd-btn[data-spd="0"]');
+        if (pauseBtn) pauseBtn.textContent = t('pauseBtn');
+        root.querySelectorAll('.spd-btn').forEach((b) => b.classList.remove('btn-gold'));
+        btn.classList.add('btn-gold');
+      }
+    });
+  });
+
+  const getArenaCoords = (ev) => {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: ((ev.clientX - rect.left) / rect.width) * ARENA_W,
+      y: ((ev.clientY - rect.top) / rect.height) * ARENA_H,
+    };
+  };
+
+  canvas.addEventListener('mousemove', (ev) => {
+    const pt = getArenaCoords(ev);
+    const hit = sim.units.find((u) => u.state === 'alive' && Math.hypot(u.x - pt.x, u.y - pt.y) < 26);
+    hoverUnitId = hit ? hit.id : null;
+  });
+
+  canvas.addEventListener('click', (ev) => {
+    const pt = getArenaCoords(ev);
+    const hit = sim.units.find((u) => u.state === 'alive' && Math.hypot(u.x - pt.x, u.y - pt.y) < 30);
+    if (!hit) return;
+    if (hit.team === 'player') {
+      if (pendingTargetCommand === 'protect') {
+        targetAllyId = hit.id;
+        executeOrder('protect');
+      } else {
+        allSelected = false;
+        selectedIds = [hit.id];
+        updateHudDom();
+      }
+    } else {
+      targetEnemyId = hit.id;
+      if (pendingTargetCommand === 'focus') {
+        executeOrder('focus');
+      } else {
+        updateHudDom();
+      }
+    }
+  });
+
+  keyHandler = (ev) => {
+    if (sim.finished) return;
+    const k = ev.key.toLowerCase();
+    if (k === ' ') {
+      ev.preventDefault();
+      sim.speed = sim.speed === 0 ? 1 : 0;
+      const pauseBtn = root.querySelector('.spd-btn[data-spd="0"]');
+      if (pauseBtn) pauseBtn.textContent = sim.speed === 0 ? t('resumeCombatBtn') : t('pauseBtn');
+      root.querySelectorAll('.spd-btn').forEach((b) => b.classList.remove('btn-gold'));
+      root.querySelector(`.spd-btn[data-spd="${sim.speed === 0 ? '0' : '1'}"]`)?.classList.add('btn-gold');
+      return;
+    }
+    if (k === 'a') {
+      allSelected = !allSelected;
+      updateHudDom();
+      return;
+    }
+    const unitKeys = ['q', 'w', 'e', 'r', 't'];
+    const uIdx = unitKeys.indexOf(k);
+    if (uIdx !== -1) {
+      const pUnits = sim.units.filter((u) => u.team === 'player' && u.state === 'alive');
+      if (pUnits[uIdx]) {
+        allSelected = false;
+        selectedIds = [pUnits[uIdx].id];
+        updateHudDom();
+      }
+      return;
+    }
+    const cmdMatch = COMMANDS.find((c) => c.key === k);
+    if (cmdMatch) {
+      executeOrder(cmdMatch.id);
+    }
+  };
+  window.addEventListener('keydown', keyHandler);
+
+  updateHudDom();
+
+  let lastTs = performance.now();
+  let hudTick = 0;
+
+  const loop = (ts) => {
+    if (!document.body.contains(canvas)) return;
+    const dt = (ts - lastTs) / 1000;
+    lastTs = ts;
+
+    sim.step(dt);
+    renderArena(canvas, sim, {
+      selectedUnitIds: getActiveSelection(),
+      hoverUnitId,
+      targetEnemyId,
+      targetMode: pendingTargetCommand,
+    });
+
+    hudTick += dt;
+    if (hudTick >= 0.18 || sim.finished) {
+      hudTick = 0;
+      updateHudDom();
+    }
+
+    if (sim.finished && !aftermathShown) {
+      aftermathShown = true;
+      handleBattleEnd(sim, state, node, actions);
+      return;
+    }
+
+    rafId = requestAnimationFrame(loop);
+  };
+  rafId = requestAnimationFrame(loop);
+}
+
+function handleBattleEnd(sim, state, node, actions) {
+  if (sim.outcome === 'victory' && sim.polliceVersoTarget && !sim.polliceResolved) {
+    const enemy = sim.polliceVersoTarget.source;
+    actions.showModal(`
+      <h2>${t('polliceTitle')}</h2>
+      <p style="font-size:0.9rem;line-height:1.45">${t('polliceText', { name: enemy.name })}</p>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+        <button class="btn btn-primary" id="pv-kill">${t('polliceKill')}</button>
+        <button class="btn btn-gold" id="pv-spare">${t('polliceSpare')}</button>
+      </div>
+    `, (modalEl) => {
+      modalEl.querySelector('#pv-kill')?.addEventListener('click', () => {
+        sim.stats.bonusGold += 40;
+        state.resources.fame += 8;
+        sim.polliceResolved = true;
+        audio.playCrowdReaction(1.0);
+        actions.closeModal();
+        showAftermathModal(sim, state, node, actions, t('polliceKillNote'));
+      });
+      modalEl.querySelector('#pv-spare')?.addEventListener('click', () => {
+        state.resources.fame += 10;
+        state.gladiators.forEach((g) => { g.loyalty = Math.min(100, g.loyalty + 12); });
+        sim.polliceResolved = true;
+        audio.playCrowdReaction(0.7);
+        actions.closeModal();
+        showAftermathModal(sim, state, node, actions, t('polliceSpareNote'));
+      });
+    }, false);
+    return;
+  }
+  showAftermathModal(sim, state, node, actions, '');
+}
+
+function showAftermathModal(sim, state, node, actions, polliceNote) {
+  const reports = sim.resolveCampaignAftermath(state);
+  const won = sim.outcome === 'victory';
+  const tier = Math.max(1, node.tier || 1);
+
+  let goldEarned = 0;
+  let fameEarned = 0;
+  let lootItem = null;
+
+  if (won) {
+    goldEarned = (node.type === 'boss' ? 300 : node.type === 'elite' ? 140 : 75) + tier * 16 + sim.stats.bonusGold;
+    fameEarned = (node.type === 'boss' ? 50 : node.type === 'elite' ? 18 : 10) + Math.floor(sim.crowdFavor / 15);
+    state.resources.gold += goldEarned;
+    state.resources.fame += fameEarned;
+    state.resources.food += 3;
+    state.stats.battlesWon += 1;
+    state.stats.kills += sim.stats.playerKills;
+    state.stats.goldEarned += goldEarned;
+    node.cleared = true;
+
+    if (node.type === 'elite' || node.type === 'boss' || Math.random() < 0.45) {
+      const rar = node.type === 'boss' ? 'relic' : node.type === 'elite' ? (Math.random() < 0.45 ? 'epic' : 'masterwork') : (Math.random() < 0.35 ? 'masterwork' : 'tempered');
+      const wKeys = ['gladius', 'dual_sicae', 'spear', 'trident_net', 'heavy_axe', 'daggers'];
+      lootItem = Math.random() < 0.6
+        ? createWeapon(wKeys[Math.floor(Math.random() * wKeys.length)], rar)
+        : createArmor(['light', 'medium', 'heavy'][Math.floor(Math.random() * 3)], rar);
+      state.armory.push(lootItem);
+    }
+  } else {
+    const penalty = Math.min(state.resources.gold, 40);
+    state.resources.gold -= penalty;
+    node.cleared = true;
+  }
+
+  actions.save();
+
+  actions.showModal(`
+    <h2>${won ? t('victoryTitle') : t('defeatTitle')}</h2>
+    ${polliceNote ? `<p class="gold-text" style="font-size:0.86rem">${polliceNote}</p>` : ''}
+    ${won ? `
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <span class="badge badge-gold">+${goldEarned} ${t('denarii')}</span>
+        <span class="badge badge-good">+${fameEarned} ${t('gloria')}</span>
+        <span class="badge">+3 ${t('food')}</span>
+        ${lootItem ? `<span class="badge" style="border-color:${RARITIES[lootItem.rarity]?.color || '#e6b84c'};color:${RARITIES[lootItem.rarity]?.color || '#e6b84c'}">${t('lootBadge', { name: getItemName(lootItem) })}</span>` : ''}
+      </div>
+    ` : `<p class="crimson-text">${t('defeatPenalty')}</p>`}
+
+    <div class="panel" style="padding:10px;display:flex;flex-direction:column;gap:6px">
+      <strong>${t('squadAftermath')}</strong>
+      ${reports.map((r) => `
+        <div style="display:flex;justify-content:space-between;font-size:0.83rem">
+          <span><strong>${r.name}</strong> — <span class="${r.status === t('statusKia') ? 'crimson-text' : r.status === t('statusWounded') ? 'amber-text' : 'green-text'}">${r.status}</span></span>
+          <span class="muted">${r.detail}</span>
+        </div>
+      `).join('')}
+    </div>
+
+    <div class="muted" style="font-size:0.8rem">
+      ${t('ordersSummary', { obeyed: sim.stats.ordersObeyed, given: sim.stats.ordersGiven, defied: sim.stats.ordersDefied })}
+    </div>
+
+    <button class="btn btn-primary" id="btn-aftermath-continue">${t('continueBtn')}</button>
+  `, (modalEl) => {
+    modalEl.querySelector('#btn-aftermath-continue')?.addEventListener('click', () => {
+      audio.playClick();
+      actions.closeModal();
+      destroyCombatView();
+      if (state.gladiators.filter((g) => g.alive).length === 0) {
+        actions.triggerGameOver(t('allDied'));
+      } else if (won && node.type === 'boss') {
+        actions.triggerVictory();
+      } else {
+        actions.goTo('ludus');
+      }
+    });
+  }, false);
+}

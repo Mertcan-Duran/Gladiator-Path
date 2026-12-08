@@ -1,0 +1,810 @@
+/**
+ * Real-time 2.5D Arena Combat Simulation Engine (60Hz fixed step).
+ * Supports 7 tactical orders, personality-driven autonomous AI, weapon specials,
+ * Crowd Favor (Favor Populi), Pollice Verso, and Death Saves.
+ */
+import { TRAITS } from '../data/traits.js';
+import { computeDerivedStats, INJURIES_CATALOG, SCARS_CATALOG, TRAUMAS_CATALOG, addChronicle, adjustRelationship } from './gladiator.js';
+import { evaluateObedience, getCommandLabel } from './obedience.js';
+import { audio } from './audio.js';
+import { t, getInjuryName, getScarName } from '../data/i18n.js';
+
+export const ARENA_W = 1000;
+export const ARENA_H = 560;
+export const ARENA_CX = 500;
+export const ARENA_CY = 295;
+export const ARENA_RX = 412;
+export const ARENA_RY = 198;
+
+export class CombatSimulation {
+  constructor({ playerTeam, enemyTeam, school, isBoss = false, isFinalBoss = false }) {
+    this.school = school;
+    this.isBoss = isBoss;
+    this.isFinalBoss = isFinalBoss;
+    this.time = 0;
+    this.speed = 1; // 0 = paused, 0.35 = slowmo, 1 = normal, 1.75 = fast
+    this.shoutCooldown = 0;
+    this.crowdFavor = 50; // 0..100
+    this.roarTriggered = false;
+    this.bossSurgeTriggered = false;
+    this.finished = false;
+    this.outcome = null; // 'victory' | 'defeat'
+    this.polliceVersoTarget = null;
+    this.polliceResolved = false;
+
+    this.bloodDecals = [];
+    this.footprints = [];
+    this.particles = [];
+    this.slashArcs = [];
+    this.floatingNumbers = [];
+    this.droppedGear = [];
+    this.netProjectiles = [];
+    this.logs = [];
+    this.stats = { ordersGiven: 0, ordersObeyed: 0, ordersDefied: 0, playerKills: 0, bonusGold: 0 };
+
+    this.units = [];
+    playerTeam.forEach((g, idx) => {
+      const y = ARENA_CY - 95 + (idx / Math.max(1, playerTeam.length - 1)) * 190;
+      const x = 185 + (idx % 2) * 35;
+      this.units.push(this._makeUnit(g, 'player', playerTeam.length === 1 ? ARENA_CY : y, x));
+    });
+
+    enemyTeam.forEach((g, idx) => {
+      const y = ARENA_CY - 95 + (idx / Math.max(1, enemyTeam.length - 1)) * 190;
+      const x = 815 - (idx % 2) * 35;
+      this.units.push(this._makeUnit(g, 'enemy', enemyTeam.length === 1 ? ARENA_CY : y, x));
+    });
+
+    this.addLog(t('gatesRiseLog', { school: school.name }), 'crowd');
+    audio.playHorn();
+  }
+
+  _makeUnit(g, team, y, x) {
+    const d = computeDerivedStats(g);
+    const aggroTrait = g.traits.reduce((acc, tid) => acc * (TRAITS[tid]?.aiWeights.aggro || 1), 1);
+    const blockTrait = g.traits.reduce((acc, tid) => acc * (TRAITS[tid]?.aiWeights.blockBias || 1), 1);
+    return {
+      id: g.id,
+      team,
+      source: g,
+      derived: d,
+      x,
+      y,
+      vx: 0,
+      vy: 0,
+      facing: team === 'player' ? 0 : Math.PI,
+      hp: team === 'player' ? g.hp : d.maxHp,
+      maxHp: d.maxHp,
+      stamina: d.maxStamina,
+      maxStamina: d.maxStamina,
+      morale: Math.min(100, g.morale + (g.armor?.passiveId === 'aegis' ? 15 : 0)),
+      state: 'alive', // 'alive' | 'downed' | 'dead'
+      animState: 'idle',
+      animTimer: 0,
+      walkPhase: Math.random() * 6,
+      attackCooldown: 0.4 + Math.random() * 0.4,
+      netCooldown: g.weapon.special === 'net_cast' ? 1.5 : 999,
+      rootedTimer: 0,
+      bleedTimer: 0,
+      bleedDps: 0,
+      flashTimer: 0,
+      shieldRaiseTimer: 0,
+      staggerTimer: 0,
+      order: null, // { command, targetId, anchorX, anchorY, timer, defying }
+      recentOrderTimestamps: [],
+      speechBubble: null, // { text, color, timer }
+      aiAggro: aggroTrait,
+      aiBlock: blockTrait,
+      targetId: null,
+      stepDistAccum: 0,
+      damageDealt: 0,
+      killsThisMatch: 0,
+    };
+  }
+
+  addLog(text, kind = 'info') {
+    this.logs.unshift({ time: this.time.toFixed(1), text, kind });
+    if (this.logs.length > 60) this.logs.length = 60;
+  }
+
+  getLiving(team) {
+    return this.units.filter((u) => u.team === team && u.state === 'alive');
+  }
+
+  issueCommand(unitIds, command, targetId = null) {
+    if (this.finished) return { ok: false, reason: 'Battle ended' };
+    if (this.shoutCooldown > 0) return { ok: false, reason: 'Voice recovering' };
+
+    const targets = this.units.filter((u) => unitIds.includes(u.id) && u.team === 'player' && u.state === 'alive');
+    if (!targets.length) return { ok: false, reason: 'No living gladiator selected' };
+
+    this.shoutCooldown = 1.6;
+    const results = [];
+
+    for (const u of targets) {
+      u.recentOrderTimestamps = u.recentOrderTimestamps.filter((t) => this.time - t < 8);
+      const nearbyEnemies = this.getLiving('enemy').filter((e) => Math.hypot(e.x - u.x, e.y - u.y) < 120).length;
+      const protectTarget = command === 'protect' ? this.units.find((a) => a.id === targetId && a.team === 'player') : null;
+
+      const evalRes = evaluateObedience(u, command, {
+        nearbyEnemies,
+        protectTarget,
+        recentOrders: u.recentOrderTimestamps.length,
+      }, true);
+
+      u.recentOrderTimestamps.push(this.time);
+      this.stats.ordersGiven += 1;
+
+      if (evalRes.obeyed) {
+        this.stats.ordersObeyed += 1;
+        u.order = {
+          command: evalRes.appliedCommand,
+          targetId,
+          anchorX: u.x,
+          anchorY: u.y,
+          timer: 6.5,
+          defying: false,
+        };
+        u.speechBubble = { text: evalRes.bark, color: '#f2c96d', timer: 2.4 };
+        this.addLog(t('obeyedLog', { name: u.source.name, cmd: getCommandLabel(command), chance: evalRes.chance, bark: evalRes.bark }), 'obey');
+        audio.playShout(true);
+      } else {
+        this.stats.ordersDefied += 1;
+        u.order = {
+          command: evalRes.appliedCommand,
+          targetId: null,
+          anchorX: u.x,
+          anchorY: u.y,
+          timer: 5.0,
+          defying: true,
+        };
+        u.speechBubble = { text: evalRes.bark, color: '#ff6e66', timer: 2.9 };
+        this.addLog(
+          t('defiedLog', { name: u.source.name, cmd: getCommandLabel(command), chance: evalRes.chance, reasons: evalRes.reasons.slice(0, 3).join(', '), bark: evalRes.bark }),
+          'defy'
+        );
+        this.crowdFavor = Math.min(100, this.crowdFavor + 3); // Crowd loves drama
+        audio.playShout(false);
+      }
+      results.push(evalRes);
+    }
+
+    return { ok: true, results };
+  }
+
+  forecastCommand(unit, command, targetId = null) {
+    if (!unit) return { chance: 0, reasons: [] };
+    const nearbyEnemies = this.getLiving('enemy').filter((e) => Math.hypot(e.x - unit.x, e.y - unit.y) < 120).length;
+    const protectTarget = command === 'protect' ? this.units.find((a) => a.id === targetId && a.team === 'player') : null;
+    const recentOrders = unit.recentOrderTimestamps.filter((t) => this.time - t < 8).length;
+    return evaluateObedience(unit, command, { nearbyEnemies, protectTarget, recentOrders }, false);
+  }
+
+  step(rawDt) {
+    if (this.finished || this.speed === 0) return;
+    const dt = Math.min(0.05, rawDt) * this.speed;
+    this.time += dt;
+    if (this.shoutCooldown > 0) this.shoutCooldown = Math.max(0, this.shoutCooldown - dt);
+
+    this._updateEffects(dt);
+    this._updateNetProjectiles(dt);
+
+    const alivePlayers = this.getLiving('player');
+    const aliveEnemies = this.getLiving('enemy');
+
+    if (alivePlayers.length === 0 || aliveEnemies.length === 0) {
+      this._concludeBattle(alivePlayers.length > 0 ? 'victory' : 'defeat');
+      return;
+    }
+
+    // Final Boss Emperor's Decree mid-battle surge
+    if (this.isFinalBoss && !this.bossSurgeTriggered) {
+      const boss = aliveEnemies.find((e) => e.source.isFinalBoss);
+      if (boss && boss.hp <= boss.maxHp * 0.5) {
+        this.bossSurgeTriggered = true;
+        boss.speechBubble = { text: t('emperorWatches'), color: '#f2c96d', timer: 3.5 };
+        aliveEnemies.forEach((e) => {
+          e.morale = 100;
+          e.stamina = e.maxStamina;
+          e.hp = Math.min(e.maxHp, e.hp + 18);
+        });
+        this.addLog(t('emperorDecreeLog'), 'crowd');
+        audio.playHorn();
+        audio.playCrowdReaction(0.9);
+      }
+    }
+
+    // Roar of Rome crowd surge
+    if (this.crowdFavor >= 82 && !this.roarTriggered) {
+      this.roarTriggered = true;
+      this.stats.bonusGold += 35;
+      alivePlayers.forEach((u) => {
+        u.morale = Math.min(100, u.morale + 15);
+        u.stamina = Math.min(u.maxStamina, u.stamina + 25);
+      });
+      this.addLog(t('roarOfRomeLog'), 'crowd');
+      audio.playCrowdReaction(1.0);
+    }
+
+    // Step each living unit
+    for (const u of this.units) {
+      if (u.state !== 'alive') continue;
+      this._stepUnit(u, dt);
+    }
+
+    // Keep units separated and inside oval arena
+    this._resolveCollisions();
+  }
+
+  _stepUnit(u, dt) {
+    // Timers
+    if (u.attackCooldown > 0) u.attackCooldown -= dt;
+    if (u.netCooldown > 0) u.netCooldown -= dt;
+    if (u.flashTimer > 0) u.flashTimer -= dt;
+    if (u.shieldRaiseTimer > 0) u.shieldRaiseTimer -= dt;
+    if (u.staggerTimer > 0) u.staggerTimer -= dt;
+    if (u.animTimer > 0) {
+      u.animTimer -= dt;
+      if (u.animTimer <= 0 && u.animState !== 'move') u.animState = 'idle';
+    }
+    if (u.speechBubble) {
+      u.speechBubble.timer -= dt;
+      if (u.speechBubble.timer <= 0) u.speechBubble = null;
+    }
+    if (u.order) {
+      u.order.timer -= dt;
+      if (u.order.timer <= 0) u.order = null;
+    }
+
+    // Bleeding DoT
+    if (u.bleedTimer > 0) {
+      u.bleedTimer -= dt;
+      u.hp -= u.bleedDps * dt;
+      if (Math.random() < dt * 4) {
+        this._spawnBlood(u.x, u.y, 1);
+      }
+      if (u.hp <= 0) {
+        this._downUnit(u, null, t('bledOut'));
+        return;
+      }
+    }
+
+    if (u.rootedTimer > 0) {
+      u.rootedTimer -= dt;
+      u.vx = 0;
+      u.vy = 0;
+      u.stamina = Math.min(u.maxStamina, u.stamina + 6 * dt);
+      return;
+    }
+
+    if (u.staggerTimer > 0) {
+      u.vx *= 0.8;
+      u.vy *= 0.8;
+      return;
+    }
+
+    const foes = this.getLiving(u.team === 'player' ? 'enemy' : 'player');
+    const allies = this.getLiving(u.team).filter((a) => a.id !== u.id);
+    if (!foes.length) return;
+
+    const cmd = u.order?.command || this._pickAutonomousCommand(u, foes, allies);
+
+    // Stamina regen
+    const regenRate = cmd === 'defend' || cmd === 'retreat' ? 14 : cmd === 'hold' ? 10 : 6.5;
+    u.stamina = Math.min(u.maxStamina, u.stamina + regenRate * dt);
+
+    // Pick target foe
+    let target = null;
+    if ((cmd === 'focus' || cmd === 'finish') && u.order?.targetId) {
+      target = foes.find((f) => f.id === u.order.targetId) || null;
+    }
+    if (!target) {
+      if (cmd === 'finish') {
+        target = [...foes].sort((a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp))[0];
+      } else {
+        target = [...foes].sort((a, b) => Math.hypot(a.x - u.x, a.y - u.y) - Math.hypot(b.x - u.x, b.y - u.y))[0];
+      }
+    }
+    u.targetId = target?.id || null;
+
+    // Retiarius weighted net throw
+    if (u.source.weapon.special === 'net_cast' && u.netCooldown <= 0 && target && cmd !== 'retreat') {
+      const dist = Math.hypot(target.x - u.x, target.y - u.y);
+      if (dist > 75 && dist < 210 && target.rootedTimer <= 0) {
+        u.netCooldown = 11.5;
+        this.netProjectiles.push({
+          x: u.x,
+          y: u.y,
+          tx: target.x,
+          ty: target.y,
+          targetId: target.id,
+          team: u.team,
+          progress: 0,
+        });
+        audio.playNetCast();
+        u.speechBubble = { text: t('caughtInMesh'), color: '#79d2de', timer: 1.5 };
+      }
+    }
+
+    // Movement & Engagement logic per command
+    let moveSpeed = u.derived.moveSpeed * (this.roarTriggered && u.team === 'player' ? 1.1 : 1.0);
+    let goalX = u.x;
+    let goalY = u.y;
+    let wantsAttack = false;
+
+    if (cmd === 'retreat') {
+      moveSpeed *= 1.18;
+      const nearest = [...foes].sort((a, b) => Math.hypot(a.x - u.x, a.y - u.y) - Math.hypot(b.x - u.x, b.y - u.y))[0];
+      const dx = u.x - nearest.x;
+      const dy = u.y - nearest.y;
+      const len = Math.hypot(dx, dy) || 1;
+      goalX = u.x + (dx / len) * 140;
+      goalY = u.y + (dy / len) * 140;
+      u.facing = Math.atan2(nearest.y - u.y, nearest.x - u.x);
+      if (this.time % 2 < dt) this.crowdFavor = Math.max(0, this.crowdFavor - 1);
+    } else if (cmd === 'protect') {
+      const ward = allies.find((a) => a.id === u.order?.targetId)
+        || [...allies].sort((a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp))[0];
+      if (ward) {
+        const threat = [...foes].sort((a, b) => Math.hypot(a.x - ward.x, a.y - ward.y) - Math.hypot(b.x - ward.x, b.y - ward.y))[0];
+        if (threat) {
+          const ang = Math.atan2(threat.y - ward.y, threat.x - ward.x);
+          goalX = ward.x + Math.cos(ang) * 44;
+          goalY = ward.y + Math.sin(ang) * 44;
+          target = threat;
+          wantsAttack = Math.hypot(threat.x - u.x, threat.y - u.y) <= u.source.weapon.range + 10;
+        }
+      } else {
+        wantsAttack = true;
+      }
+    } else if (cmd === 'hold') {
+      const ax = u.order?.anchorX ?? u.x;
+      const ay = u.order?.anchorY ?? u.y;
+      const distAnchor = Math.hypot(ax - u.x, ay - u.y);
+      if (distAnchor > 16) {
+        goalX = ax;
+        goalY = ay;
+      }
+      if (target) {
+        u.facing = Math.atan2(target.y - u.y, target.x - u.x);
+        if (Math.hypot(target.x - u.x, target.y - u.y) <= u.source.weapon.range + 8) {
+          wantsAttack = true;
+        }
+      }
+    } else if (cmd === 'defend' && target) {
+      const dist = Math.hypot(target.x - u.x, target.y - u.y);
+      const desired = u.source.weapon.range + 14;
+      u.facing = Math.atan2(target.y - u.y, target.x - u.x);
+      if (dist > desired + 12) {
+        goalX = target.x;
+        goalY = target.y;
+      } else if (dist < desired - 12) {
+        goalX = u.x - Math.cos(u.facing) * 60;
+        goalY = u.y - Math.sin(u.facing) * 60;
+      }
+      wantsAttack = dist <= u.source.weapon.range + 8 && u.attackCooldown <= -0.25;
+      if (u.shieldRaiseTimer <= 0) u.shieldRaiseTimer = 0.35;
+    } else if (target) {
+      // attack, focus, finish
+      if (cmd === 'finish') moveSpeed *= 1.15;
+      const dist = Math.hypot(target.x - u.x, target.y - u.y);
+      u.facing = Math.atan2(target.y - u.y, target.x - u.x);
+      if (dist > u.source.weapon.range - 4) {
+        goalX = target.x;
+        goalY = target.y;
+      } else {
+        wantsAttack = true;
+      }
+    }
+
+    // Move toward goal
+    const gdx = goalX - u.x;
+    const gdy = goalY - u.y;
+    const gDist = Math.hypot(gdx, gdy);
+    if (gDist > 4) {
+      u.vx = (gdx / gDist) * moveSpeed;
+      u.vy = (gdy / gDist) * moveSpeed;
+      u.x += u.vx * dt;
+      u.y += u.vy * dt;
+      u.walkPhase += dt * 11;
+      if (u.animTimer <= 0) u.animState = 'move';
+      u.stepDistAccum += moveSpeed * dt;
+      if (u.stepDistAccum > 32) {
+        u.stepDistAccum = 0;
+        this.footprints.push({ x: u.x, y: u.y + 10, angle: u.facing, alpha: 0.25 });
+        if (this.footprints.length > 90) this.footprints.shift();
+      }
+    } else {
+      u.vx = 0;
+      u.vy = 0;
+      if (u.animTimer <= 0) u.animState = 'idle';
+    }
+
+    // Execute strike
+    if (wantsAttack && target && u.attackCooldown <= 0 && u.stamina >= u.source.weapon.staminaCost * 0.6) {
+      this._performStrike(u, target, cmd);
+    }
+  }
+
+  _pickAutonomousCommand(u, foes, allies) {
+    const hpPct = u.hp / Math.max(1, u.maxHp);
+    const g = u.source;
+    // Cowardly / Cautious retreat check
+    const retreatThresh = g.traits.includes('cowardly') ? 0.34 : g.traits.includes('cautious') ? 0.22 : 0.08;
+    if (hpPct < retreatThresh && !g.traits.includes('bloodthirsty') && !g.traits.includes('brave')) {
+      return 'retreat';
+    }
+    // Friend rescue check
+    for (const ally of allies) {
+      const aff = g.relationships[ally.source.id] ?? 0;
+      if (aff >= 50 && ally.hp / ally.maxHp < 0.35 && Math.random() < 0.04) {
+        u.order = { command: 'protect', targetId: ally.id, timer: 4.5, defying: false };
+        u.speechBubble = { text: t('holdOnAlly', { name: ally.source.name }), color: '#7ce38f', timer: 2.0 };
+        return 'protect';
+      }
+    }
+    // Bloodthirsty execution check
+    const woundedFoe = foes.find((f) => f.hp / f.maxHp < 0.35);
+    if (woundedFoe && (g.traits.includes('bloodthirsty') || g.traits.includes('aggressive'))) {
+      return 'finish';
+    }
+    if (u.stamina < 16) return 'defend';
+    return 'attack';
+  }
+
+  _performStrike(attacker, defender, cmd) {
+    const w = attacker.source.weapon;
+    const speedBonus = (cmd === 'finish' ? 1.2 : 1.0) * (this.roarTriggered && attacker.team === 'player' ? 1.12 : 1.0);
+    attacker.attackCooldown = 1 / Math.max(0.45, attacker.derived.attackSpeed * speedBonus);
+    attacker.stamina = Math.max(0, attacker.stamina - w.staminaCost);
+    attacker.animState = 'strike';
+    attacker.animTimer = 0.26;
+    attacker.facing = Math.atan2(defender.y - attacker.y, defender.x - attacker.x);
+
+    // Visual slash arc
+    this.slashArcs.push({
+      x: attacker.x + Math.cos(attacker.facing) * 18,
+      y: attacker.y - 10 + Math.sin(attacker.facing) * 14,
+      angle: attacker.facing,
+      radius: w.range * 0.72,
+      color: cmd === 'finish' ? '#ff6a4d' : '#f4e8c8',
+      timer: 0.22,
+      maxTimer: 0.22,
+    });
+
+    // Block check
+    const defCmd = defender.order?.command || 'attack';
+    let blockChance = defender.derived.blockChance;
+    if (defCmd === 'defend') blockChance += 34;
+    else if (defCmd === 'hold') blockChance += 18;
+    else if (defCmd === 'finish') blockChance -= 25;
+    if (w.special === 'cleave_break') blockChance -= 18; // Two-handed axe crushes shields
+    if (defender.rootedTimer > 0) blockChance -= 22;
+
+    if (Math.random() * 100 < Math.max(4, blockChance)) {
+      defender.shieldRaiseTimer = 0.32;
+      defender.animState = 'block';
+      defender.animTimer = 0.22;
+      audio.playShieldBlock();
+      this._spawnSparks((attacker.x + defender.x) / 2, (attacker.y + defender.y) / 2 - 12, 7);
+      this.floatingNumbers.push({ x: defender.x, y: defender.y - 36, text: t('floatBlock'), color: '#b9d4e8', timer: 0.85 });
+
+      // Murmillo shield bash counter
+      if (defender.source.weapon.special === 'shield_bash' && Math.random() < 0.38) {
+        attacker.staggerTimer = 0.45;
+        this.floatingNumbers.push({ x: attacker.x, y: attacker.y - 42, text: t('floatBashed'), color: '#f2be5c', timer: 0.85 });
+      }
+      return;
+    }
+
+    // Damage calculation
+    let dmg = attacker.derived.damage * (0.88 + Math.random() * 0.24);
+    if (cmd === 'finish') dmg *= 1.32;
+    if (defCmd === 'finish') dmg *= 1.25;
+    if (w.special === 'backstab' && defender.targetId !== attacker.id) dmg *= 1.38;
+    if (w.passiveId === 'execute' && defender.hp / Math.max(1, defender.maxHp) < 0.45) dmg *= 1.35;
+
+    let critChance = attacker.derived.critChance + (cmd === 'finish' ? 12 : 0);
+    const isCrit = Math.random() * 100 < critChance;
+    if (isCrit) dmg *= 1.55;
+
+    const mitigation = w.special === 'cleave_break' ? defender.derived.armorMitigation * 0.55 : defender.derived.armorMitigation;
+    let finalDmg = Math.max(4, Math.round(dmg - mitigation * 0.48));
+    if (defender.source.armor?.passiveId === 'unbroken' && defender.hp / Math.max(1, defender.maxHp) < 0.4) {
+      finalDmg = Math.max(3, Math.round(finalDmg * 0.75));
+    }
+
+    defender.hp -= finalDmg;
+    defender.flashTimer = 0.18;
+    defender.animState = 'hurt';
+    defender.animTimer = 0.18;
+    attacker.damageDealt += finalDmg;
+
+    // Legendary weapon passives
+    if (w.passiveId === 'lifesteal' && attacker.state === 'alive') {
+      const heal = Math.max(2, Math.round(finalDmg * 0.18));
+      attacker.hp = Math.min(attacker.maxHp, attacker.hp + heal);
+      this.floatingNumbers.push({ x: attacker.x, y: attacker.y - 44, text: `+${heal}`, color: '#6ee684', timer: 0.75 });
+    }
+    if (w.passiveId === 'thunder' && Math.random() < 0.25) {
+      defender.staggerTimer = 0.45;
+      this._spawnSparks(defender.x, defender.y - 12, 8);
+    }
+
+    // Knockback
+    const kb = w.special === 'cleave_break' || isCrit ? 12 : 6;
+    defender.x += Math.cos(attacker.facing) * kb;
+    defender.y += Math.sin(attacker.facing) * kb;
+
+    // Special effects: bleed & spear brace
+    if (w.special === 'bleed' && Math.random() < 0.48) {
+      defender.bleedTimer = 4.0;
+      defender.bleedDps = 3.2;
+      this.floatingNumbers.push({ x: defender.x, y: defender.y - 52, text: t('floatBleed'), color: '#e84848', timer: 0.9 });
+    }
+    if (w.special === 'brace_reach' && defCmd === 'attack' && attacker.order?.command === 'hold') {
+      defender.staggerTimer = 0.5;
+    }
+
+    audio.playSwordHit(isCrit || w.special === 'cleave_break');
+    this._spawnBlood(defender.x, defender.y, isCrit ? 7 : 4);
+    this.floatingNumbers.push({
+      x: defender.x + (Math.random() * 14 - 7),
+      y: defender.y - 34,
+      text: isCrit ? t('floatCrit', { dmg: finalDmg }) : `-${finalDmg}`,
+      color: isCrit ? '#ffcf5c' : '#ff7a70',
+      timer: 0.95,
+    });
+
+    if (isCrit && attacker.team === 'player') {
+      this.crowdFavor = Math.min(100, this.crowdFavor + 6);
+    }
+
+    if (defender.hp <= 0) {
+      this._downUnit(defender, attacker, t('struckDownBy', { name: attacker.source.name }));
+    }
+  }
+
+  _downUnit(defender, killer, cause) {
+    defender.hp = 0;
+    defender.state = 'downed';
+    defender.animState = 'downed';
+    this._spawnBlood(defender.x, defender.y, 12);
+    this.droppedGear.push({ x: defender.x + 14, y: defender.y + 8, angle: Math.random() * 3 });
+    audio.playDeathBell();
+
+    if (killer) {
+      killer.killsThisMatch += 1;
+      if (killer.team === 'player') {
+        this.stats.playerKills += 1;
+        this.crowdFavor = Math.min(100, this.crowdFavor + 14);
+        audio.playCrowdReaction(0.8);
+      }
+    }
+
+    if (defender.team === 'enemy') {
+      this.addLog(t('enemyFellLog', { name: defender.source.name, cause }), 'kill');
+    } else {
+      this.addLog(t('allyFellLog', { name: defender.source.name, cause }), 'defy');
+      // Allies who love him react
+      this.getLiving('player').forEach((ally) => {
+        const aff = ally.source.relationships[defender.source.id] ?? 0;
+        if (aff >= 35) {
+          ally.morale = Math.min(100, ally.morale + 10);
+          ally.speechBubble = { text: `NO! ${defender.source.name}!!`, color: '#ff8a75', timer: 2.5 };
+        }
+      });
+    }
+  }
+
+  _concludeBattle(outcome) {
+    this.finished = true;
+    this.outcome = outcome;
+    if (outcome === 'victory') {
+      audio.playHorn();
+      audio.playCrowdReaction(1.0);
+      this.addLog(t('victoryLog'), 'crowd');
+      const downedEnemies = this.units.filter((u) => u.team === 'enemy' && u.state !== 'alive');
+      if (downedEnemies.length) {
+        this.polliceVersoTarget = downedEnemies.find((e) => e.source.isBoss) || downedEnemies[0];
+      }
+    } else {
+      audio.playDeathBell();
+      this.addLog(t('defeatLog'), 'defy');
+    }
+  }
+
+  _updateNetProjectiles(dt) {
+    for (let i = this.netProjectiles.length - 1; i >= 0; i--) {
+      const p = this.netProjectiles[i];
+      p.progress += dt * 3.1;
+      if (p.progress >= 1) {
+        const target = this.units.find((u) => u.id === p.targetId && u.state === 'alive');
+        if (target && Math.hypot(target.x - p.tx, target.y - p.ty) < 58) {
+          target.rootedTimer = 3.2;
+          this.floatingNumbers.push({ x: target.x, y: target.y - 38, text: t('floatNetted'), color: '#79d2de', timer: 1.1 });
+        }
+        this.netProjectiles.splice(i, 1);
+      }
+    }
+  }
+
+  _updateEffects(dt) {
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy += 120 * dt;
+      p.timer -= dt;
+      if (p.timer <= 0) this.particles.splice(i, 1);
+    }
+    for (let i = this.slashArcs.length - 1; i >= 0; i--) {
+      this.slashArcs[i].timer -= dt;
+      if (this.slashArcs[i].timer <= 0) this.slashArcs.splice(i, 1);
+    }
+    for (let i = this.floatingNumbers.length - 1; i >= 0; i--) {
+      this.floatingNumbers[i].y -= 22 * dt;
+      this.floatingNumbers[i].timer -= dt;
+      if (this.floatingNumbers[i].timer <= 0) this.floatingNumbers.splice(i, 1);
+    }
+  }
+
+  _spawnBlood(x, y, count) {
+    this.bloodDecals.push({
+      x: x + (Math.random() * 18 - 9),
+      y: y + 8 + (Math.random() * 10 - 5),
+      rx: 6 + Math.random() * 11,
+      ry: 4 + Math.random() * 6,
+      alpha: 0.45 + Math.random() * 0.25,
+    });
+    if (this.bloodDecals.length > 110) this.bloodDecals.shift();
+
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 35 + Math.random() * 85;
+      this.particles.push({
+        x,
+        y: y - 10,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 40,
+        color: '#9e1616',
+        size: 2 + Math.random() * 2.5,
+        timer: 0.35 + Math.random() * 0.25,
+      });
+    }
+  }
+
+  _spawnSparks(x, y, count) {
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 55 + Math.random() * 95;
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 35,
+        color: '#ffd97d',
+        size: 2,
+        timer: 0.25 + Math.random() * 0.15,
+      });
+    }
+  }
+
+  _resolveCollisions() {
+    const alive = this.units.filter((u) => u.state === 'alive');
+    for (let i = 0; i < alive.length; i++) {
+      for (let j = i + 1; j < alive.length; j++) {
+        const a = alive[i];
+        const b = alive[j];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const dist = Math.hypot(dx, dy) || 0.1;
+        const minDist = 30;
+        if (dist < minDist) {
+          const push = (minDist - dist) * 0.5;
+          a.x -= (dx / dist) * push;
+          a.y -= (dy / dist) * push;
+          b.x += (dx / dist) * push;
+          b.y += (dy / dist) * push;
+        }
+      }
+    }
+
+    // Clamp inside oval arena floor
+    for (const u of alive) {
+      const nx = (u.x - ARENA_CX) / (ARENA_RX - 22);
+      const ny = (u.y - ARENA_CY) / (ARENA_RY - 20);
+      const mag = Math.hypot(nx, ny);
+      if (mag > 1) {
+        u.x = ARENA_CX + (nx / mag) * (ARENA_RX - 22);
+        u.y = ARENA_CY + (ny / mag) * (ARENA_RY - 20);
+      }
+    }
+  }
+
+  /**
+   * Resolves post-battle injuries, scars, traumas, permanent deaths, XP, and relationship shifts.
+   */
+  resolveCampaignAftermath(state) {
+    const reports = [];
+    const alivePlayers = this.units.filter((u) => u.team === 'player');
+
+    for (const u of alivePlayers) {
+      const g = u.source;
+      g.battles += 1;
+      g.kills += u.killsThisMatch;
+      g.attrs.exp += 2 + u.killsThisMatch;
+      g.fatigue = Math.min(100, g.fatigue + 16);
+
+      if (u.state === 'alive') {
+        const postHeal = this.outcome === 'victory' ? Math.round(g.maxHp * 0.12) : 0;
+        g.hp = Math.min(g.maxHp, Math.max(8, Math.round(u.hp) + postHeal));
+        g.morale = Math.min(100, g.morale + (this.outcome === 'victory' ? 8 : -10));
+        if (u.killsThisMatch > 0) {
+          addChronicle(g, `Slew ${u.killsThisMatch} foe${u.killsThisMatch > 1 ? 's' : ''} against ${this.school.name}.`);
+        }
+        reports.push({ name: g.name, status: t('statusSurvived'), detail: `${Math.round(g.hp)}/${g.maxHp} HP` });
+      } else {
+        // Death Save!
+        const saveRoll = Math.random() * 100;
+        const surviveChance = Math.min(82, 40 + g.attrs.end * 2 + (this.outcome === 'victory' ? 18 : -18));
+        if (saveRoll < surviveChance) {
+          // Grievous survival: Scar + Injury + possible Trauma
+          const inj = { ...INJURIES_CATALOG[Math.floor(Math.random() * INJURIES_CATALOG.length)] };
+          if (!g.injuries.some((i) => i.id === inj.id)) g.injuries.push(inj);
+          const scar = SCARS_CATALOG[Math.floor(Math.random() * SCARS_CATALOG.length)];
+          if (!g.scars.includes(scar)) g.scars.push(scar);
+          if (Math.random() < 0.38 && g.traumas.length === 0) {
+            const tr = { ...TRAUMAS_CATALOG[Math.floor(Math.random() * TRAUMAS_CATALOG.length)] };
+            g.traumas.push(tr);
+          }
+          g.hp = Math.max(6, Math.round(g.maxHp * 0.2));
+          g.morale = Math.max(15, g.morale - 15);
+          addChronicle(g, `Dragged bleeding from the sand with ${getInjuryName(inj)}.`);
+          reports.push({ name: g.name, status: t('statusWounded'), detail: `${getInjuryName(inj)}, ${getScarName(scar)}` });
+        } else {
+          // Permanent Death
+          g.alive = false;
+          state.fallen.push({
+            id: g.id,
+            name: g.name,
+            epithet: g.epithet,
+            origin: g.origin,
+            kills: g.kills,
+            battles: g.battles,
+            traits: g.traits,
+            dayDied: state.day,
+            cause: `Slain fighting ${this.school.name}`,
+          });
+          reports.push({ name: g.name, status: t('statusKia'), detail: t('detailFell', { kills: g.kills }) });
+        }
+      }
+    }
+
+    // Remove dead gladiators & transfer their gear back to Armory if victorious
+    const deadIds = new Set(state.gladiators.filter((g) => !g.alive).map((g) => g.id));
+    if (deadIds.size > 0) {
+      state.gladiators.forEach((g) => {
+        if (deadIds.has(g.id) && this.outcome === 'victory') {
+          state.armory.push(g.weapon, g.armor);
+        }
+      });
+      state.gladiators = state.gladiators.filter((g) => g.alive);
+      // Survivors grieve
+      state.gladiators.forEach((s) => {
+        s.morale = Math.max(12, s.morale - 12 * deadIds.size);
+      });
+    }
+
+    // Shared battle builds camaraderie
+    if (this.outcome === 'victory' && state.gladiators.length >= 2) {
+      for (let i = 0; i < state.gladiators.length; i++) {
+        for (let j = i + 1; j < state.gladiators.length; j++) {
+          adjustRelationship(state.gladiators[i], state.gladiators[j], 5);
+        }
+      }
+    }
+
+    return reports;
+  }
+}
