@@ -6,6 +6,7 @@
  */
 import { getLang } from '../data/i18n.js';
 import { audio } from './audio.js';
+import { getGladiatorSprite } from './assets.js';
 
 const SCENE_W = 900;
 const SCENE_H = 320;
@@ -112,7 +113,7 @@ function drawFlyingCoin(ctx, c) {
   ctx.restore();
 }
 
-function drawActorSprite(ctx, { x, y, dir = 1, skin = '#d5a87e', tunic = '#8c2222', armorClass = 'medium', helmetStyle = 'murmillo', weapon = 'gladius', bob = 0, armPose = 0, kneeDrop = false, fallen = false, label = '', labelColor = '#f5e8cc', scale = 1.1 }) {
+function drawActorSprite(ctx, { x, y, dir = 1, skin = '#d5a87e', tunic = '#8c2222', armorClass = 'medium', helmetStyle = 'murmillo', weapon = 'gladius', spriteArchetype = null, isBoss = false, bob = 0, armPose = 0, kneeDrop = false, fallen = false, label = '', labelColor = '#f5e8cc', scale = 1.1 }) {
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(scale, scale);
@@ -122,6 +123,35 @@ function drawActorSprite(ctx, { x, y, dir = 1, skin = '#d5a87e', tunic = '#8c222
   ctx.ellipse(0, 14, fallen ? 24 : 17, 6.5, 0, 0, Math.PI * 2);
   ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
   ctx.fill();
+
+  const pxSprite = spriteArchetype ? getGladiatorSprite(spriteArchetype, isBoss) : null;
+  if (pxSprite) {
+    ctx.imageSmoothingEnabled = false;
+    const spSize = 56;
+    ctx.save();
+    if (fallen) {
+      ctx.translate(0, 4);
+      ctx.rotate(dir * Math.PI * 0.5);
+      ctx.drawImage(pxSprite, -spSize / 2, -spSize / 2, spSize, spSize);
+    } else {
+      const dy = kneeDrop ? 6 : Math.sin(bob) * 1.4;
+      ctx.translate(0, 13 + dy);
+      ctx.scale(dir, 1);
+      ctx.drawImage(pxSprite, -spSize / 2, -spSize, spSize, spSize);
+    }
+    ctx.restore();
+    if (label && !fallen) {
+      ctx.font = 'bold 10px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+      ctx.lineWidth = 3;
+      ctx.strokeText(label, 0, -49);
+      ctx.fillStyle = labelColor;
+      ctx.fillText(label, 0, -49);
+    }
+    ctx.restore();
+    return;
+  }
 
   if (fallen) {
     ctx.fillStyle = tunic;
@@ -812,6 +842,7 @@ export function createPitBrawlScene(canvas, initialChamp) {
       armorClass: champ?.armor?.armorClass || 'light',
       helmetStyle: 'none',
       weapon: 'bare',
+      spriteArchetype: champ?.weapon?.archetype || null,
       bob: time * 5,
       armPose: champArm,
       kneeDrop: champKnee,
@@ -1178,6 +1209,7 @@ export function createEncounterScene(canvas, eventId, gladiators = []) {
         armorClass: g.armor?.armorClass || 'medium',
         helmetStyle: g.armor?.helmetStyle || 'murmillo',
         weapon: g.weapon?.archetype || 'gladius',
+        spriteArchetype: g.weapon?.archetype || 'gladius',
         bob: time * 2.8 + idx * 1.1,
         armPose: isBrawl ? Math.sin(time * 9) * 0.7 : 0,
         label: g.name,
@@ -1655,6 +1687,7 @@ export function createCampusScene(canvas, gladiators = []) {
         armorClass: g.armor?.armorClass || 'medium',
         helmetStyle: g.armor?.helmetStyle || 'murmillo',
         weapon: g.weapon?.archetype || 'gladius',
+        spriteArchetype: g.weapon?.archetype || 'gladius',
         bob: time * 3 + idx,
         armPose,
         label: g.name,

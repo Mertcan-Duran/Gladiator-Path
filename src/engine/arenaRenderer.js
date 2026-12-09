@@ -7,6 +7,7 @@
 import { ARENA_W, ARENA_H, ARENA_CX, ARENA_CY, ARENA_RX, ARENA_RY } from './combatSim.js';
 import { getCommandLabel } from './obedience.js';
 import { getLang } from '../data/i18n.js';
+import { getBackdrop, getGladiatorSprite } from './assets.js';
 
 let cachedBackdrop = null;
 
@@ -99,7 +100,9 @@ function buildArenaBackdrop() {
 export function renderArena(canvas, sim, { selectedUnitIds = [], hoverUnitId = null, targetEnemyId = null, targetMode = null }) {
   if (!canvas || !sim) return;
   const ctx = canvas.getContext('2d');
-  if (!cachedBackdrop) buildArenaBackdrop();
+  ctx.imageSmoothingEnabled = false;
+  const arenaImg = getBackdrop('arena');
+  if (!arenaImg && !cachedBackdrop) buildArenaBackdrop();
 
   ctx.clearRect(0, 0, ARENA_W, ARENA_H);
   ctx.fillStyle = '#100a08';
@@ -112,10 +115,13 @@ export function renderArena(canvas, sim, { selectedUnitIds = [], hoverUnitId = n
     const sy = (Math.random() * 2 - 1) * mag;
     ctx.translate(sx, sy);
   }
-  ctx.drawImage(cachedBackdrop, 0, 0);
-
-  // Animated spectator silhouettes & crimson banners in upper tiers
-  drawCrowdAndBanners(ctx, sim.time, sim.crowdFavor, sim.school?.bannerColor || '#9e1b1b');
+  if (arenaImg) {
+    ctx.drawImage(arenaImg, 0, 0, ARENA_W, ARENA_H);
+  } else {
+    ctx.drawImage(cachedBackdrop, 0, 0);
+    // Animated spectator silhouettes & crimson banners in upper tiers
+    drawCrowdAndBanners(ctx, sim.time, sim.crowdFavor, sim.school?.bannerColor || '#9e1b1b');
+  }
 
   // Footprints on sand
   for (const fp of sim.footprints) {
@@ -617,7 +623,19 @@ export function drawGladiator25D(ctx, u, opts = {}) {
   ctx.fill();
 
   if (u.state === 'downed' || u.state === 'dead') {
-    // Downed body on sand
+    const sprite = getGladiatorSprite(g.weapon.archetype, g.isBoss);
+    const dir = Math.cos(u.facing) >= 0 ? 1 : -1;
+    if (sprite) {
+      const spSize = 62 * scale;
+      ctx.save();
+      ctx.translate(x, y + 6);
+      ctx.rotate(dir * Math.PI * 0.5);
+      ctx.globalAlpha = 0.88;
+      ctx.drawImage(sprite, -spSize / 2, -spSize / 2, spSize, spSize);
+      ctx.restore();
+      return;
+    }
+    // Downed body fallback
     ctx.save();
     ctx.translate(x, y + 4);
     ctx.fillStyle = g.visual.tunic;
@@ -693,89 +711,119 @@ function drawStandingBody(ctx, u, g, scale, isSelected, isHovered, isTargeted, t
   const rx = u.hitRecoilX || 0;
   const ry = u.hitRecoilY || 0;
   const tilt = u.hurtTilt || 0;
+  const sprite = getGladiatorSprite(g.weapon.archetype, g.isBoss);
+  const spriteSize = 68 * scale;
 
-  ctx.save();
-  ctx.translate(x + lunge + rx, y + ry + 10);
-  if (Math.abs(tilt) > 0.005) ctx.rotate(tilt);
-  ctx.translate(0, -10);
-  ctx.scale(scale, scale);
+  if (sprite) {
+    const stepBounce = u.animState === 'move' ? Math.abs(Math.sin(u.walkPhase)) * 3.5 : Math.sin(time * 2.5) * 0.7;
+    ctx.save();
+    ctx.translate(x + lunge + rx, y + ry + 11 - stepBounce);
+    if (Math.abs(tilt) > 0.005) ctx.rotate(tilt);
+    ctx.scale(dir, 1);
+    if (u.flashTimer > 0) ctx.filter = 'brightness(2.2)';
+    ctx.drawImage(sprite, -spriteSize / 2, -spriteSize + 4, spriteSize, spriteSize);
+    ctx.filter = 'none';
 
-  // Legs
-  ctx.strokeStyle = g.visual.skin;
-  ctx.lineWidth = 4.2;
-  ctx.beginPath();
-  ctx.moveTo(-5, 0); ctx.lineTo(-6 + stride, 12);
-  ctx.moveTo(5, 0); ctx.lineTo(6 - stride, 12);
-  ctx.stroke();
-
-  // Leather greaves / sandals
-  ctx.fillStyle = '#4a311e';
-  ctx.fillRect(-8 + stride, 8, 5, 5);
-  ctx.fillRect(4 - stride, 8, 5, 5);
-
-  // Torso & Armor
-  const flash = u.flashTimer > 0;
-  ctx.fillStyle = flash ? '#ffe6e0' : g.visual.tunic;
-  ctx.fillRect(-9, -20, 18, 21);
-
-  if (!flash) {
-    if (g.armor.armorClass === 'heavy') {
-      ctx.fillStyle = '#7e848c';
-      ctx.fillRect(-9, -19, 18, 16);
-      ctx.strokeStyle = '#383d42';
-      ctx.lineWidth = 1;
+    if (u.shieldRaiseTimer > 0 || u.shieldSlamTimer > 0) {
+      ctx.strokeStyle = u.shieldSlamTimer > 0 ? '#fff2a6' : '#cfe6ff';
+      ctx.lineWidth = u.shieldSlamTimer > 0 ? 3 : 2;
       ctx.beginPath();
-      ctx.moveTo(-9, -14); ctx.lineTo(9, -14);
-      ctx.moveTo(-9, -9); ctx.lineTo(9, -9);
+      ctx.arc(14 * scale, -22 * scale, 18 * scale, -0.7, 0.7);
       ctx.stroke();
-    } else if (g.armor.armorClass === 'medium') {
-      ctx.fillStyle = '#9c783b';
-      ctx.fillRect(-8, -18, 16, 14);
-    } else {
-      // Light galerus shoulder pad
-      ctx.fillStyle = '#b58d46';
-      ctx.fillRect(dir > 0 ? -10 : 4, -20, 6, 7);
     }
-    // Wounded blood streaks below 50% HP
-    if (u.hp < u.maxHp * 0.5) {
-      ctx.fillStyle = '#a31717';
-      ctx.fillRect(-4, -14, 6, 5);
+    if (u.rootedTimer > 0) {
+      ctx.strokeStyle = '#d9c598';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      for (let k = -14; k <= 14; k += 6) {
+        ctx.moveTo(k, -38); ctx.lineTo(k - 4, 2);
+        ctx.moveTo(-14, k - 18); ctx.lineTo(14, k - 14);
+      }
+      ctx.stroke();
     }
-  }
+    ctx.restore();
+  } else {
+    ctx.save();
+    ctx.translate(x + lunge + rx, y + ry + 10);
+    if (Math.abs(tilt) > 0.005) ctx.rotate(tilt);
+    ctx.translate(0, -10);
+    ctx.scale(scale, scale);
 
-  // Head & Roman Helmet
-  ctx.fillStyle = flash ? '#ffe6e0' : g.visual.skin;
-  ctx.beginPath();
-  ctx.arc(0, -27, 7, 0, Math.PI * 2);
-  ctx.fill();
-
-  drawHelmet(ctx, g.armor.helmetStyle, dir, g.isBoss, u.team);
-
-  // Weapon & Offhand
-  drawWeaponAndShield(ctx, g.weapon.archetype, dir, strikeProgress, u.shieldRaiseTimer > 0, {
-    hand: u.strikeHand || 0,
-    shieldSlam: u.shieldSlamTimer > 0,
-    netCasting: u.netCastTimer > 0,
-    braced: g.weapon.archetype === 'spear' && (u.order?.command === 'hold' || u.order?.command === 'defend'),
-  });
-
-  // Rooted Retiarius Net overlay
-  if (u.rootedTimer > 0) {
-    ctx.strokeStyle = '#d9c598';
-    ctx.lineWidth = 1.4;
+    // Legs
+    ctx.strokeStyle = g.visual.skin;
+    ctx.lineWidth = 4.2;
     ctx.beginPath();
-    for (let k = -10; k <= 10; k += 5) {
-      ctx.moveTo(k, -24); ctx.lineTo(k - 4, 10);
-      ctx.moveTo(-10, k - 6); ctx.lineTo(10, k - 2);
-    }
+    ctx.moveTo(-5, 0); ctx.lineTo(-6 + stride, 12);
+    ctx.moveTo(5, 0); ctx.lineTo(6 - stride, 12);
     ctx.stroke();
-  }
 
-  ctx.restore();
+    // Leather greaves / sandals
+    ctx.fillStyle = '#4a311e';
+    ctx.fillRect(-8 + stride, 8, 5, 5);
+    ctx.fillRect(4 - stride, 8, 5, 5);
+
+    // Torso & Armor
+    const flash = u.flashTimer > 0;
+    ctx.fillStyle = flash ? '#ffe6e0' : g.visual.tunic;
+    ctx.fillRect(-9, -20, 18, 21);
+
+    if (!flash) {
+      if (g.armor.armorClass === 'heavy') {
+        ctx.fillStyle = '#7e848c';
+        ctx.fillRect(-9, -19, 18, 16);
+        ctx.strokeStyle = '#383d42';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(-9, -14); ctx.lineTo(9, -14);
+        ctx.moveTo(-9, -9); ctx.lineTo(9, -9);
+        ctx.stroke();
+      } else if (g.armor.armorClass === 'medium') {
+        ctx.fillStyle = '#9c783b';
+        ctx.fillRect(-8, -18, 16, 14);
+      } else {
+        ctx.fillStyle = '#b58d46';
+        ctx.fillRect(dir > 0 ? -10 : 4, -20, 6, 7);
+      }
+      if (u.hp < u.maxHp * 0.5) {
+        ctx.fillStyle = '#a31717';
+        ctx.fillRect(-4, -14, 6, 5);
+      }
+    }
+
+    // Head & Roman Helmet
+    ctx.fillStyle = flash ? '#ffe6e0' : g.visual.skin;
+    ctx.beginPath();
+    ctx.arc(0, -27, 7, 0, Math.PI * 2);
+    ctx.fill();
+
+    drawHelmet(ctx, g.armor.helmetStyle, dir, g.isBoss, u.team);
+
+    // Weapon & Offhand
+    drawWeaponAndShield(ctx, g.weapon.archetype, dir, strikeProgress, u.shieldRaiseTimer > 0, {
+      hand: u.strikeHand || 0,
+      shieldSlam: u.shieldSlamTimer > 0,
+      netCasting: u.netCastTimer > 0,
+      braced: g.weapon.archetype === 'spear' && (u.order?.command === 'hold' || u.order?.command === 'defend'),
+    });
+
+    // Rooted Retiarius Net overlay
+    if (u.rootedTimer > 0) {
+      ctx.strokeStyle = '#d9c598';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      for (let k = -10; k <= 10; k += 5) {
+        ctx.moveTo(k, -24); ctx.lineTo(k - 4, 10);
+        ctx.moveTo(-10, k - 6); ctx.lineTo(10, k - 2);
+      }
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
 
   // Overhead HP & Stamina bars
-  const barW = 36 * scale;
-  const barY = y - 44 * scale;
+  const barW = 38 * scale;
+  const barY = sprite ? y - 62 * scale : y - 44 * scale;
   ctx.fillStyle = 'rgba(0,0,0,0.75)';
   ctx.fillRect(x - barW / 2 - 1, barY - 1, barW + 2, 9);
 
@@ -1027,112 +1075,114 @@ export function renderLudusCourtyard(canvas, gladiators, selectedId, time = 0) {
   }
 
   const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
   ctx.clearRect(0, 0, W, H);
 
-  // Stone courtyard ground & dusk colonnade gradient
-  const sky = ctx.createLinearGradient(0, 0, 0, H);
-  sky.addColorStop(0, '#17100d');
-  sky.addColorStop(0.28, '#291d17');
-  sky.addColorStop(0.65, '#1d1410');
-  sky.addColorStop(1, '#120c09');
-  ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, W, H);
-
-  // Subtle stone paving lines across courtyard floor
-  ctx.strokeStyle = 'rgba(255, 220, 175, 0.035)';
-  ctx.lineWidth = 1;
-  for (let y = 140; y < H; y += 44) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(W, y);
-    ctx.stroke();
-  }
-
-  // Terracotta roof eaves & Roman portico colonnade along the top
-  ctx.fillStyle = '#5c261d';
-  ctx.fillRect(0, 0, W, 28);
-  ctx.fillStyle = '#382a20';
-  ctx.fillRect(0, 28, W, 72);
-  ctx.fillStyle = '#18110e';
-  ctx.fillRect(0, 100, W, 38);
-
-  const pillarStep = Math.max(120, Math.round(W / 9));
-  for (let px = 55; px < W; px += pillarStep) {
-    ctx.fillStyle = '#4a382b';
-    ctx.fillRect(px - 11, 28, 22, 112);
-    ctx.fillStyle = '#6b533e';
-    ctx.fillRect(px - 15, 28, 30, 8);
-    ctx.fillRect(px - 15, 132, 30, 8);
-
-    // Swaying crimson Ludus banners on every second pillar
-    if (Math.floor(px / pillarStep) % 2 === 1) {
-      const sway = Math.sin(time * 2 + px) * 2;
-      ctx.fillStyle = '#7d1a1a';
-      ctx.beginPath();
-      ctx.moveTo(px - 8, 42);
-      ctx.lineTo(px + 8, 42);
-      ctx.lineTo(px + 8 + sway, 84);
-      ctx.lineTo(px + sway, 76);
-      ctx.lineTo(px - 8 + sway, 84);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = '#d8a74a';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-    }
-  }
-
-  // Center the open sand pit in the unobstructed left-center stage (away from right 390px overlay & bottom cards)
   const wideLayout = W > 980;
   const pitCx = wideLayout ? (W - 400) * 0.52 : W * 0.5;
-  const pitCy = wideLayout ? H * 0.48 : H * 0.56;
-  const pitRx = wideLayout ? Math.min(420, Math.max(250, (W - 440) * 0.44)) : Math.min(340, W * 0.44);
-  const pitRy = wideLayout ? Math.min(185, Math.max(115, H * 0.25)) : Math.min(110, H * 0.28);
+  const pitCy = wideLayout ? H * 0.53 : H * 0.58;
+  const pitRx = wideLayout ? Math.min(400, Math.max(240, (W - 440) * 0.42)) : Math.min(340, W * 0.44);
+  const pitRy = wideLayout ? Math.min(165, Math.max(105, H * 0.22)) : Math.min(110, H * 0.26);
 
-  // Stone pit curb
-  ctx.beginPath();
-  ctx.ellipse(pitCx, pitCy + 4, pitRx + 10, pitRy + 8, 0, 0, Math.PI * 2);
-  ctx.fillStyle = '#36271d';
-  ctx.fill();
-  ctx.strokeStyle = '#6e5237';
-  ctx.lineWidth = 4;
-  ctx.stroke();
+  const ludusImg = getBackdrop('ludus');
+  if (ludusImg) {
+    const scaleCover = Math.max(W / ludusImg.width, H / ludusImg.height);
+    const dw = ludusImg.width * scaleCover;
+    const dh = ludusImg.height * scaleCover;
+    const dx = wideLayout ? ((W - 390) - dw * 0.65) : (W - dw) * 0.5;
+    ctx.drawImage(ludusImg, Math.min(0, Math.max(W - dw, dx)), 0, dw, dh);
+  } else {
+    // Stone courtyard ground & dusk colonnade gradient fallback
+    const sky = ctx.createLinearGradient(0, 0, 0, H);
+    sky.addColorStop(0, '#17100d');
+    sky.addColorStop(0.28, '#291d17');
+    sky.addColorStop(0.65, '#1d1410');
+    sky.addColorStop(1, '#120c09');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, W, H);
 
-  // Warm courtyard sand pit
-  const sand = ctx.createRadialGradient(pitCx - 40, pitCy - 25, 30, pitCx, pitCy, pitRx + 20);
-  sand.addColorStop(0, '#c29960');
-  sand.addColorStop(0.65, '#8c6539');
-  sand.addColorStop(1, '#583b1f');
-  ctx.beginPath();
-  ctx.ellipse(pitCx, pitCy, pitRx, pitRy, 0, 0, Math.PI * 2);
-  ctx.fillStyle = sand;
-  ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 220, 175, 0.035)';
+    ctx.lineWidth = 1;
+    for (let y = 140; y < H; y += 44) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(W, y);
+      ctx.stroke();
+    }
 
-  // Two flickering wall braziers flanking the pit
-  [pitCx - pitRx * 0.72, pitCx + pitRx * 0.72].forEach((tx, idx) => {
-    const by = Math.max(145, pitCy - pitRy - 14);
-    const flicker = 0.78 + Math.sin(time * 7 + idx * 2) * 0.22;
-    const glow = ctx.createRadialGradient(tx, by, 4, tx, by, 54 * flicker);
-    glow.addColorStop(0, 'rgba(255, 165, 60, 0.55)');
-    glow.addColorStop(1, 'rgba(255, 100, 20, 0)');
-    ctx.fillStyle = glow;
+    ctx.fillStyle = '#5c261d';
+    ctx.fillRect(0, 0, W, 28);
+    ctx.fillStyle = '#382a20';
+    ctx.fillRect(0, 28, W, 72);
+    ctx.fillStyle = '#18110e';
+    ctx.fillRect(0, 100, W, 38);
+
+    const pillarStep = Math.max(120, Math.round(W / 9));
+    for (let px = 55; px < W; px += pillarStep) {
+      ctx.fillStyle = '#4a382b';
+      ctx.fillRect(px - 11, 28, 22, 112);
+      ctx.fillStyle = '#6b533e';
+      ctx.fillRect(px - 15, 28, 30, 8);
+      ctx.fillRect(px - 15, 132, 30, 8);
+
+      if (Math.floor(px / pillarStep) % 2 === 1) {
+        const sway = Math.sin(time * 2 + px) * 2;
+        ctx.fillStyle = '#7d1a1a';
+        ctx.beginPath();
+        ctx.moveTo(px - 8, 42);
+        ctx.lineTo(px + 8, 42);
+        ctx.lineTo(px + 8 + sway, 84);
+        ctx.lineTo(px + sway, 76);
+        ctx.lineTo(px - 8 + sway, 84);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#d8a74a';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+    }
+
     ctx.beginPath();
-    ctx.arc(tx, by, 54, 0, Math.PI * 2);
+    ctx.ellipse(pitCx, pitCy + 4, pitRx + 10, pitRy + 8, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#36271d';
     ctx.fill();
-    ctx.fillStyle = '#2b221c';
-    ctx.fillRect(tx - 7, by + 4, 14, 20);
-    ctx.fillStyle = '#ff9d3b';
-    ctx.beginPath();
-    ctx.arc(tx, by, 5.5 * flicker, 0, Math.PI * 2);
-    ctx.fill();
-  });
+    ctx.strokeStyle = '#6e5237';
+    ctx.lineWidth = 4;
+    ctx.stroke();
 
-  // Wooden Palus training post inside the pit
-  const dummyX = pitCx;
-  const dummyY = pitCy - pitRy * 0.45;
-  ctx.fillStyle = '#5c3c22';
-  ctx.fillRect(dummyX - 6, dummyY, 12, 52);
-  ctx.fillRect(dummyX - 18, dummyY + 12, 36, 8);
+    const sand = ctx.createRadialGradient(pitCx - 40, pitCy - 25, 30, pitCx, pitCy, pitRx + 20);
+    sand.addColorStop(0, '#c29960');
+    sand.addColorStop(0.65, '#8c6539');
+    sand.addColorStop(1, '#583b1f');
+    ctx.beginPath();
+    ctx.ellipse(pitCx, pitCy, pitRx, pitRy, 0, 0, Math.PI * 2);
+    ctx.fillStyle = sand;
+    ctx.fill();
+
+    [pitCx - pitRx * 0.72, pitCx + pitRx * 0.72].forEach((tx, idx) => {
+      const by = Math.max(145, pitCy - pitRy - 14);
+      const flicker = 0.78 + Math.sin(time * 7 + idx * 2) * 0.22;
+      const glow = ctx.createRadialGradient(tx, by, 4, tx, by, 54 * flicker);
+      glow.addColorStop(0, 'rgba(255, 165, 60, 0.55)');
+      glow.addColorStop(1, 'rgba(255, 100, 20, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(tx, by, 54, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#2b221c';
+      ctx.fillRect(tx - 7, by + 4, 14, 20);
+      ctx.fillStyle = '#ff9d3b';
+      ctx.beginPath();
+      ctx.arc(tx, by, 5.5 * flicker, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    const dummyX = pitCx;
+    const dummyY = pitCy - pitRy * 0.45;
+    ctx.fillStyle = '#5c3c22';
+    ctx.fillRect(dummyX - 6, dummyY, 12, 52);
+    ctx.fillRect(dummyX - 18, dummyY + 12, 36, 8);
+  }
 
   // Draw living gladiators spread across the sand pit
   const hitboxes = [];

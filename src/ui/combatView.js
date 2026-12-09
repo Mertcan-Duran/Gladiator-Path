@@ -7,6 +7,7 @@ import { createWeapon, createArmor, RARITIES } from '../data/equipment.js';
 import { createGladiator } from '../engine/gladiator.js';
 import { CombatSimulation, ARENA_W, ARENA_H } from '../engine/combatSim.js';
 import { renderArena } from '../engine/arenaRenderer.js';
+import { getGladiatorSpriteUrl } from '../engine/assets.js';
 import { COMMANDS, getCommandLabel } from '../engine/obedience.js';
 import { audio } from '../engine/audio.js';
 import { t, getLang, getTraitLoc, getSchoolLoc, getItemName } from '../data/i18n.js';
@@ -109,6 +110,7 @@ export function renderCombatView(root, state, node, actions) {
                   <label class="panel" style="padding:8px;display:flex;justify-content:space-between;align-items:center;cursor:pointer;border-color:${checked ? 'var(--gold)' : 'var(--border-dim)'}">
                     <span style="display:flex;align-items:center;gap:8px">
                       <input type="checkbox" class="deploy-chk" value="${g.id}" ${checked ? 'checked' : ''} />
+                      <img class="pixel-portrait" src="${getGladiatorSpriteUrl(g.weapon.archetype, g.isBoss)}" width="34" height="34" alt="" />
                       <span>
                         <strong>${g.name}</strong> <span class="muted" data-tip="class_${g.weapon.archetype}" style="font-size:0.75rem">(${g.weapon.classLabel})</span>
                         <div class="muted" style="font-size:0.72rem">${g.traits.map((tid) => `<span data-tip="trait_${tid}">${getTraitLoc(TRAITS[tid]).name}</span>`).join(' / ')}</div>
@@ -129,10 +131,13 @@ export function renderCombatView(root, state, node, actions) {
             <div style="display:flex;flex-direction:column;gap:6px">
               ${encounter.team.map((e) => `
                 <div class="panel" style="padding:8px;display:flex;justify-content:space-between;align-items:center">
-                  <div>
-                    <strong class="${e.isBoss ? 'gold-text' : 'crimson-text'}">${e.isBoss ? '👑 ' : ''}${e.name}</strong>
-                    <span class="muted" data-tip="class_${e.weapon.archetype}" style="font-size:0.74rem">(${e.weapon.classLabel})</span>
-                    <div class="muted" style="font-size:0.72rem">${e.traits.map((tid) => `<span data-tip="trait_${tid}">${getTraitLoc(TRAITS[tid]).name}</span>`).join(' / ')} · <span data-tip="armor_${e.armor.armorClass}">${e.armor.armorClass.toUpperCase()}</span></div>
+                  <div style="display:flex;align-items:center;gap:8px">
+                    <img class="pixel-portrait" src="${getGladiatorSpriteUrl(e.weapon.archetype, e.isBoss)}" width="34" height="34" alt="" />
+                    <div>
+                      <strong class="${e.isBoss ? 'gold-text' : 'crimson-text'}">${e.isBoss ? '👑 ' : ''}${e.name}</strong>
+                      <span class="muted" data-tip="class_${e.weapon.archetype}" style="font-size:0.74rem">(${e.weapon.classLabel})</span>
+                      <div class="muted" style="font-size:0.72rem">${e.traits.map((tid) => `<span data-tip="trait_${tid}">${getTraitLoc(TRAITS[tid]).name}</span>`).join(' / ')} · <span data-tip="armor_${e.armor.armorClass}">${e.armor.armorClass.toUpperCase()}</span></div>
+                    </div>
                   </div>
                   <span style="font-size:0.76rem">${e.maxHp} HP</span>
                 </div>

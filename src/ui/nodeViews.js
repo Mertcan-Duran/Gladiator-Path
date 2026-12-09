@@ -7,6 +7,7 @@ import { pickRandomEvent } from '../data/events.js';
 import { createGladiator, addChronicle, initRelationships, addFatigue } from '../engine/gladiator.js';
 import { audio } from '../engine/audio.js';
 import { createTaliTableScene, createPitBrawlScene, createEncounterScene, createCampusScene } from '../engine/sceneRenderer.js';
+import { renderItemIconHtml } from '../engine/assets.js';
 import { t, getItemName, getItemDesc, getItemPerkLines, renderRarityBadge, getTraitLoc, getInjuryName, getTraumaName } from '../data/i18n.js';
 
 let activeSceneCtrl = null;
@@ -41,8 +42,11 @@ function renderShopCard(item, actionHtml, { showDesc = true, topLeftLabel = null
           <span class="muted" style="font-size:0.7rem">${topLeftLabel || getSlotLabel(item.slot)}</span>
           ${renderRarityBadge(item.rarity)}
         </div>
-        <strong style="color:${RARITIES[item.rarity]?.color || '#eee'}">${getItemName(item)}</strong>
-        <div style="font-size:0.76rem;margin-top:4px">${formatItemStats(item)}</div>
+        <div style="display:flex;align-items:center;gap:8px;margin-top:2px">
+          ${renderItemIconHtml(item, 38)}
+          <strong style="color:${RARITIES[item.rarity]?.color || '#eee'};line-height:1.2">${getItemName(item)}</strong>
+        </div>
+        <div style="font-size:0.76rem;margin-top:5px">${formatItemStats(item)}</div>
         ${showDesc ? `<div class="muted" style="font-size:0.74rem;margin-top:4px">${getItemDesc(item)}</div>` : ''}
         ${getItemPerkLines(item).map((l) => `<div class="item-perk-line">${l}</div>`).join('')}
       </div>

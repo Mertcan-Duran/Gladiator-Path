@@ -1242,3 +1242,33 @@ h1, h2, h3, h4, .roman-title {
     grid-template-columns: 1fr;
   }
 }
+
+/* Domina pixel-art sharpness, portraits & equipment icons */
+.arena-canvas,
+.courtyard-canvas,
+.scene-canvas,
+.pixel-item-icon,
+.pixel-portrait {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.pixel-item-icon {
+  display: block;
+  flex-shrink: 0;
+  background: radial-gradient(circle at center, rgba(64, 46, 28, 0.72), rgba(14, 10, 8, 0.92));
+  border: 1px solid rgba(196, 152, 74, 0.35);
+  border-radius: 4px;
+  padding: 2px;
+  object-fit: contain;
+}
+
+.pixel-portrait {
+  display: block;
+  flex-shrink: 0;
+  background: radial-gradient(circle at 50% 65%, rgba(118, 86, 46, 0.38), rgba(16, 11, 9, 0.92));
+  border: 1px solid var(--border-bronze);
+  border-radius: 4px;
+  padding: 2px;
+  object-fit: contain;
+}

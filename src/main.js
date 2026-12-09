@@ -8,6 +8,7 @@ import { createGladiator, initRelationships, advanceDayForRoster } from './engin
 import { generateCampaignMap, getReachableNodeIds } from './engine/mapGen.js';
 import { audio } from './engine/audio.js';
 import { renderHud } from './ui/hud.js';
+import { loadGameAssets } from './engine/assets.js';
 import { renderLudusView, destroyLudusView } from './ui/ludusView.js';
 import { renderMapView } from './ui/mapView.js';
 import { renderCombatView, destroyCombatView } from './ui/combatView.js';
@@ -425,6 +426,7 @@ function renderCurrentScreen() {
 }
 
 // Boot
+loadGameAssets();
 initTooltips();
 setLang(getLang());
 state = { screen: 'title' };

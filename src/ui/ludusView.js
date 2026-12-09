@@ -28,6 +28,7 @@ import {
   equipItemOnGladiator,
 } from '../engine/gladiator.js';
 import { renderLudusCourtyard } from '../engine/arenaRenderer.js';
+import { renderItemIconHtml, getGladiatorSpriteUrl } from '../engine/assets.js';
 import { audio } from '../engine/audio.js';
 
 let animHandle = null;
@@ -84,9 +85,12 @@ export function renderLudusView(root, state, actions) {
             const glTrained = !!state.trainedThisStop[gl.id];
             return `
               <div class="roster-card ${gl.id === selectedGladiatorId ? 'selected' : ''}" data-gid="${gl.id}">
-                <div class="roster-card-head">
-                  <span class="roster-name">${gl.name}</span>
-                  <span class="muted" data-tip="class_${gl.weapon.archetype}" style="font-size:0.72rem">${gl.weapon.classLabel}</span>
+                <div class="roster-card-head" style="align-items:center;gap:8px">
+                  <img class="pixel-portrait" src="${getGladiatorSpriteUrl(gl.weapon.archetype, gl.isBoss)}" width="38" height="38" alt="" />
+                  <div style="flex:1;min-width:0;display:flex;justify-content:space-between;align-items:baseline;gap:4px">
+                    <span class="roster-name">${gl.name}</span>
+                    <span class="muted" data-tip="class_${gl.weapon.archetype}" style="font-size:0.72rem">${gl.weapon.classLabel}</span>
+                  </div>
                 </div>
                 <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:4px">
                   ${gl.traits.map((tid) => {
@@ -385,9 +389,12 @@ function renderGladiatorsTab(container, alive) {
         const d = computeDerivedStats(g);
         return `
           <div class="panel gstat-card">
-            <div style="display:flex;justify-content:space-between;align-items:baseline;gap:6px;flex-wrap:wrap">
-              <strong class="gold-text">${g.name} <span class="muted" style="font-size:0.74rem">${g.epithet}</span></strong>
-              <span class="muted" style="font-size:0.74rem"><span data-tip="class_${g.weapon.archetype}">${g.weapon.classLabel}</span> · ${getStyleLabel(d.style)}</span>
+            <div style="display:flex;align-items:center;gap:8px">
+              <img class="pixel-portrait" src="${getGladiatorSpriteUrl(g.weapon.archetype, g.isBoss)}" width="40" height="40" alt="" />
+              <div style="flex:1;min-width:0;display:flex;justify-content:space-between;align-items:baseline;gap:6px;flex-wrap:wrap">
+                <strong class="gold-text">${g.name} <span class="muted" style="font-size:0.74rem">${g.epithet}</span></strong>
+                <span class="muted" style="font-size:0.74rem"><span data-tip="class_${g.weapon.archetype}">${g.weapon.classLabel}</span> · ${getStyleLabel(d.style)}</span>
+              </div>
             </div>
             ${renderGladStats(g)}
             <div class="muted" style="font-size:0.72rem">${getItemName(g.weapon)} · ${getItemName(g.armor)} · ${t('battlesLabel')} ${g.battles} · ${t('killsLabel')} ${g.kills} · ${t('loyaltyBadge', { val: Math.round(g.loyalty) })}</div>
@@ -406,8 +413,11 @@ function gearSlotHtml(g, slot) {
         <span class="muted" style="font-size:0.68rem">${t(slot === 'weapon' ? 'slotWeapon' : 'slotArmor')}</span>
         ${renderRarityBadge(item.rarity)}
       </div>
-      <strong style="color:${RARITIES[item.rarity]?.color || '#eee'};font-size:0.84rem">${getItemName(item)}</strong>
-      <div style="font-size:0.72rem">${formatItemStats(item)}</div>
+      <div style="display:flex;align-items:center;gap:7px">
+        ${renderItemIconHtml(item, 32)}
+        <strong style="color:${RARITIES[item.rarity]?.color || '#eee'};font-size:0.82rem;line-height:1.15">${getItemName(item)}</strong>
+      </div>
+      <div style="font-size:0.71rem">${formatItemStats(item)}</div>
     </div>
   `;
 }
@@ -424,7 +434,10 @@ function openGearWindow(state, actions, root) {
         <span class="muted" style="font-size:0.68rem">${t(item.slot === 'weapon' ? 'slotWeapon' : 'slotArmor')}</span>
         ${renderRarityBadge(item.rarity)}
       </div>
-      <strong style="color:${RARITIES[item.rarity]?.color || '#eee'};font-size:0.82rem">${getItemName(item)}</strong>
+      <div style="display:flex;align-items:center;gap:7px">
+        ${renderItemIconHtml(item, 34)}
+        <strong style="color:${RARITIES[item.rarity]?.color || '#eee'};font-size:0.82rem;line-height:1.15">${getItemName(item)}</strong>
+      </div>
       <div style="font-size:0.72rem">${formatItemStats(item)}</div>
       ${getItemPerkLines(item).map((l) => `<div class="item-perk-line">${l}</div>`).join('')}
     </div>
@@ -449,9 +462,12 @@ function openGearWindow(state, actions, root) {
       <div class="gear-glad-grid">
         ${alive.map((g) => `
           <div class="panel gstat-card">
-            <div style="display:flex;justify-content:space-between;align-items:baseline;gap:6px;flex-wrap:wrap">
-              <strong class="gold-text">${g.name} <span class="muted" style="font-size:0.72rem">${g.epithet}</span></strong>
-              <span class="muted" style="font-size:0.72rem">${g.weapon.classLabel}</span>
+            <div style="display:flex;align-items:center;gap:8px">
+              <img class="pixel-portrait" src="${getGladiatorSpriteUrl(g.weapon.archetype, g.isBoss)}" width="40" height="40" alt="" />
+              <div style="flex:1;min-width:0;display:flex;justify-content:space-between;align-items:baseline;gap:6px;flex-wrap:wrap">
+                <strong class="gold-text">${g.name} <span class="muted" style="font-size:0.72rem">${g.epithet}</span></strong>
+                <span class="muted" style="font-size:0.72rem">${g.weapon.classLabel}</span>
+              </div>
             </div>
             ${renderGladStats(g)}
             <div class="gear-slots">
@@ -667,10 +683,13 @@ function openQuickTrainModal(g, alive, state, actions, root) {
 
   actions.showModal(`
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
-      <div>
-        <h2>${t('trainModalTitle', { name: g.name })} <span class="muted" style="font-size:0.8rem">${g.epithet}</span></h2>
-        <div class="muted" style="font-size:0.82rem">
-          <span data-tip="class_${g.weapon.archetype}">${g.weapon.classLabel}</span> · <span data-tip="tip_style"><strong class="gold-text">${getStyleLabel(derived.style)}</strong></span> · <span data-tip="tip_loyalty">${t('loyaltyBadge', { val: Math.round(g.loyalty) })}</span> · HP ${Math.round(g.hp)}/${g.maxHp} · ${t('ftgShort')} ${Math.round(g.fatigue)}% · MOR ${Math.round(g.morale)}%
+      <div style="display:flex;align-items:center;gap:10px">
+        <img class="pixel-portrait" src="${getGladiatorSpriteUrl(g.weapon.archetype, g.isBoss)}" width="46" height="46" alt="" />
+        <div>
+          <h2>${t('trainModalTitle', { name: g.name })} <span class="muted" style="font-size:0.8rem">${g.epithet}</span></h2>
+          <div class="muted" style="font-size:0.82rem">
+            <span data-tip="class_${g.weapon.archetype}">${g.weapon.classLabel}</span> · <span data-tip="tip_style"><strong class="gold-text">${getStyleLabel(derived.style)}</strong></span> · <span data-tip="tip_loyalty">${t('loyaltyBadge', { val: Math.round(g.loyalty) })}</span> · HP ${Math.round(g.hp)}/${g.maxHp} · ${t('ftgShort')} ${Math.round(g.fatigue)}% · MOR ${Math.round(g.morale)}%
+          </div>
         </div>
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap">
