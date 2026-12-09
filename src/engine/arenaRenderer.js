@@ -7,7 +7,10 @@
 import { ARENA_W, ARENA_H, ARENA_CX, ARENA_CY, ARENA_RX, ARENA_RY, FAST_ROLL_CONFIG } from './combatSim.js';
 import { getCommandLabel } from './obedience.js';
 import { getLang } from '../data/i18n.js';
-import { getBackdrop, getGladiatorSprite, getGladiatorWalkSheet, getGladiatorAttackSheet, getGladiatorDefendSprite, getGladiatorRollSprite } from './assets.js';
+import { getBackdrop, getGladiatorSprite, getGladiatorWalkSheet, getGladiatorAttackSheet, getGladiatorDefendSprite, getGladiatorRollSprite, getGladiatorRigAtlas } from './assets.js';
+import { drawSkeletalGladiator } from './skeletonRig.js';
+
+const courtyardRigCache = new Map();
 
 let cachedBackdrop = null;
 
@@ -750,6 +753,7 @@ function drawStandingBody(ctx, u, g, scale, isSelected, isHovered, isTargeted, t
   const ry = u.hitRecoilY || 0;
   const tilt = u.hurtTilt || 0;
   const sprite = getGladiatorSprite(g.weapon.archetype, g.isBoss);
+  const rigAtlas = getGladiatorRigAtlas(g.weapon.archetype, g.isBoss);
   const attackSheet = (u.animState === 'strike' && strikeProgress >= 0)
     ? getGladiatorAttackSheet(g.weapon.archetype, g.isBoss)
     : null;
@@ -789,6 +793,8 @@ function drawStandingBody(ctx, u, g, scale, isSelected, isHovered, isTargeted, t
       ctx.drawImage(rollSprite, -rSize / 2, -rSize / 2, rSize, rSize);
     }
     ctx.restore();
+  } else if (rigAtlas) {
+    drawSkeletalGladiator(ctx, u, g, { rigAtlas, scale, time, strikeProgress });
   } else if (sprite || attackSheet || defendSprite || walkSheet) {
     const idSeed = (u.id?.charCodeAt(u.id.length - 1) || 0) * 0.7;
     const strikeTilt = (!isAttacking && strikeProgress >= 0) ? dir * Math.sin(strikeProgress * Math.PI) * 0.075 : 0;
@@ -1409,8 +1415,10 @@ export function renderLudusCourtyard(canvas, gladiators, selectedId, time = 0) {
       rollTrailColor,
       rootedTimer: 0,
       order: null,
+      _rig: courtyardRigCache.get(g.id) || null,
     };
     drawGladiator25D(ctx, fakeUnit, { isSelected: g.id === selectedId, time });
+    if (fakeUnit._rig) courtyardRigCache.set(g.id, fakeUnit._rig);
     hitboxes.push({ id: g.id, x: gx, y: gy, r: 34 });
   });
 

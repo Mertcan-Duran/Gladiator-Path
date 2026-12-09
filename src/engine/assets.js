@@ -20,6 +20,17 @@ const SPRITE_PATHS = {
 
 export const WALK_FRAME_COUNT = 6;
 export const ATTACK_FRAME_COUNT = 4;
+export const RIG_CELL_COUNT = 7;
+
+const RIG_ATLAS_PATHS = {
+  gladius: 'assets/sprites/gladius_rig.png',
+  dual_sicae: 'assets/sprites/dual_sicae_rig.png',
+  spear: 'assets/sprites/spear_rig.png',
+  trident_net: 'assets/sprites/trident_net_rig.png',
+  heavy_axe: 'assets/sprites/heavy_axe_rig.png',
+  daggers: 'assets/sprites/daggers_rig.png',
+  boss: 'assets/sprites/boss_spiculus_rig.png',
+};
 
 const WALK_SPRITE_PATHS = {
   gladius: 'assets/sprites/gladius_walk.png',
@@ -91,6 +102,7 @@ export function loadGameAssets() {
   Object.values(ATTACK_SPRITE_PATHS).forEach(preloadImage);
   Object.values(DEFEND_SPRITE_PATHS).forEach(preloadImage);
   Object.values(ROLL_SPRITE_PATHS).forEach(preloadImage);
+  Object.values(RIG_ATLAS_PATHS).forEach(preloadImage);
   Object.values(ICON_PATHS).forEach(preloadImage);
 }
 
@@ -157,6 +169,22 @@ export function getGladiatorRollSprite(archetype) {
   if (!path) return null;
   const img = preloadImage(path);
   return (img && img.complete && img.naturalWidth > 0) ? img : null;
+}
+
+export function getGladiatorRigAtlas(archetype, isBoss = false) {
+  const path = isBoss
+    ? RIG_ATLAS_PATHS.boss
+    : (RIG_ATLAS_PATHS[archetype] || RIG_ATLAS_PATHS.gladius);
+  const img = preloadImage(path);
+  if (img && img.complete && img.naturalWidth >= RIG_CELL_COUNT * 32) {
+    return {
+      img,
+      cells: RIG_CELL_COUNT,
+      cellW: Math.floor(img.naturalWidth / RIG_CELL_COUNT),
+      cellH: img.naturalHeight,
+    };
+  }
+  return null;
 }
 
 export function getItemIconUrl(item) {

@@ -6,7 +6,10 @@
  */
 import { getLang } from '../data/i18n.js';
 import { audio } from './audio.js';
-import { getGladiatorSprite, getGladiatorWalkSheet, getGladiatorAttackSheet, getGladiatorDefendSprite } from './assets.js';
+import { getGladiatorSprite, getGladiatorWalkSheet, getGladiatorAttackSheet, getGladiatorDefendSprite, getGladiatorRigAtlas } from './assets.js';
+import { drawSkeletalGladiator } from './skeletonRig.js';
+
+const sceneRigCache = new Map();
 
 const SCENE_W = 900;
 const SCENE_H = 320;
@@ -125,9 +128,51 @@ function drawActorSprite(ctx, { x, y, dir = 1, skin = '#d5a87e', tunic = '#8c222
   ctx.fill();
 
   const pxSprite = spriteArchetype ? getGladiatorSprite(spriteArchetype, isBoss) : null;
+  const rigAtlas = (spriteArchetype && !fallen && !kneeDrop) ? getGladiatorRigAtlas(spriteArchetype, isBoss) : null;
   const attackSheet = (attacking && spriteArchetype) ? getGladiatorAttackSheet(spriteArchetype, isBoss) : null;
   const defendSprite = (guarding && spriteArchetype) ? getGladiatorDefendSprite(spriteArchetype, isBoss) : null;
   const walkSheet = (walking && spriteArchetype) ? getGladiatorWalkSheet(spriteArchetype, isBoss) : null;
+  if (rigAtlas) {
+    const cacheKey = `${label || 'actor'}_${spriteArchetype}_${isBoss ? 1 : 0}`;
+    const animState = attacking ? 'strike' : guarding ? 'block' : walking ? 'move' : 'idle';
+    const strikeProg = attacking ? (((attackProgress % 1) + 1) % 1) : -1;
+    const fakeUnit = {
+      id: cacheKey,
+      source: { id: cacheKey, name: label, isBoss, weapon: { archetype: spriteArchetype } },
+      x: 0,
+      y: 2,
+      facing: dir >= 0 ? 0 : Math.PI,
+      animState,
+      walkPhase,
+      strikeHand: 0,
+      isGuarding: guarding,
+      shieldRaiseTimer: guarding ? 0.25 : 0,
+      shieldSlamTimer: 0,
+      flashTimer: 0,
+      rootedTimer: 0,
+      hurtTilt: 0,
+      staggerTimer: 0,
+      _rig: sceneRigCache.get(cacheKey) || null,
+    };
+    drawSkeletalGladiator(ctx, fakeUnit, fakeUnit.source, {
+      rigAtlas,
+      scale: 0.8235,
+      time: bob ? (bob * 0.35) : (performance.now() * 0.001),
+      strikeProgress: strikeProg,
+    });
+    if (fakeUnit._rig) sceneRigCache.set(cacheKey, fakeUnit._rig);
+    if (label && !fallen) {
+      ctx.font = 'bold 10px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+      ctx.lineWidth = 3;
+      ctx.strokeText(label, 0, -49);
+      ctx.fillStyle = labelColor;
+      ctx.fillText(label, 0, -49);
+    }
+    ctx.restore();
+    return;
+  }
   if (pxSprite || attackSheet || defendSprite || walkSheet) {
     ctx.imageSmoothingEnabled = false;
     const spSize = 56;
