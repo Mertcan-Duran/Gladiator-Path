@@ -672,15 +672,51 @@ h1, h2, h3, h4, .roman-title {
   border: 2px solid var(--border-bronze);
   border-radius: 6px;
   padding: 18px;
+  max-height: calc(100vh - 148px);
+  min-height: 460px;
+  overflow-y: auto;
   overflow-x: auto;
   box-shadow: inset 0 0 50px rgba(0, 0, 0, 0.75);
 }
 
 .map-canvas-area {
   position: relative;
-  width: 960px;
-  height: 500px;
+  width: 620px;
   margin: 0 auto;
+}
+
+.map-fog-curtain {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 76px;
+  background: linear-gradient(180deg, rgba(16, 12, 10, 0.96) 0%, rgba(24, 18, 14, 0.75) 65%, rgba(24, 18, 14, 0) 100%);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 12px;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.map-fog-pill {
+  background: rgba(14, 10, 9, 0.88);
+  border: 1px dashed var(--border-bronze);
+  color: var(--parchment);
+  padding: 5px 14px;
+  border-radius: 20px;
+  font-size: 0.78rem;
+  font-family: var(--font-serif);
+  letter-spacing: 0.04em;
+}
+
+.map-node.fog-node {
+  border-style: dashed;
+  border-color: rgba(156, 134, 96, 0.55);
+  background: radial-gradient(circle at 35% 30%, #241d18, #120e0c);
+  color: rgba(214, 195, 156, 0.65);
+  opacity: 0.82;
 }
 
 .map-svg {

@@ -28,9 +28,9 @@ export function generateCampaignMap() {
   const tiers = [];
   const nodes = {};
 
-  // Coordinate grid inside 960x500 parchment board
-  const xPad = 70;
-  const xSpan = 820;
+  // Vertical coordinate grid (bottom T0 -> top T8) inside 620x960 parchment board
+  const yBottom = 895;
+  const ySpan = 830;
 
   for (let t = 0; t < totalTiers; t++) {
     let count = 3;
@@ -38,12 +38,12 @@ export function generateCampaignMap() {
     else if (t === 2 || t === 4 || t === 6) count = 4;
 
     const tierNodes = [];
-    const x = Math.round(xPad + (t / (totalTiers - 1)) * xSpan);
+    const y = Math.round(yBottom - (t / (totalTiers - 1)) * ySpan);
 
     for (let lane = 0; lane < count; lane++) {
-      const y = count === 1
-        ? 250
-        : Math.round(95 + (lane / (count - 1)) * 310);
+      const x = count === 1
+        ? 310
+        : Math.round(115 + (lane / (count - 1)) * 390);
 
       let type = 'arena';
       let title = 'Provincial Arena';

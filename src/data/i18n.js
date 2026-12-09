@@ -151,6 +151,9 @@ const STRINGS = {
     alreadyVisited: 'Already visited.',
     notReachable: 'Not reachable from current position.',
     stageLabel: 'Stage {tier}',
+    fogNodeTitle: 'Uncharted Road',
+    fogNodeDesc: 'Shrouded in mist. March closer to scout what lies ahead.',
+    fogBannerText: '🌫️ Mist hides the road ahead · {left} stages to the Colosseum',
     roadEncounterTag: 'Road Encounter on the Way to {title}',
     continueMarch: 'Continue March →',
 
@@ -447,6 +450,9 @@ const STRINGS = {
     alreadyVisited: 'Zaten ziyaret edildi.',
     notReachable: 'Mevcut konumdan ulaşılamaz.',
     stageLabel: 'Aşama {tier}',
+    fogNodeTitle: 'Keşfedilmemiş Yol',
+    fogNodeDesc: 'Sislerle kaplı. İleride ne olduğunu görmek için daha fazla yaklaş.',
+    fogBannerText: '🌫️ İlerideki yol sisler içinde · Kolezyum’a {left} aşama kaldı',
     roadEncounterTag: '{title} Yolunda Karşılaşma',
     continueMarch: 'Yürüyüşe Devam Et →',
 

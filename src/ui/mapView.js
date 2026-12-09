@@ -1,5 +1,6 @@
 /**
- * Inscryption-style Branching Parchment Campaign Map Screen (EN/TR localized).
+ * Vertical Inscryption-style Branching Parchment Campaign Map with Fog of War
+ * (shows only 2-3 stages ahead; climbs bottom-to-top toward the Colosseum).
  */
 import { NODE_META, getReachableNodeIds } from '../engine/mapGen.js';
 import { ENEMY_SCHOOLS, BOSS_ENCOUNTERS } from '../data/names.js';
@@ -10,21 +11,61 @@ import { pickRandomRule, getRuleLoc } from '../data/rules.js';
 export function renderMapView(root, state, actions) {
   const map = state.map;
   const reachable = new Set(getReachableNodeIds(map));
-  const nodesArr = Object.values(map.nodes);
+  const curTier = map.currentTier ?? 0;
+  const totalTiers = map.tiers.length;
+  const maxVisibleTier = Math.min(totalTiers - 1, curTier + 3);
+  const fogActive = maxVisibleTier < totalTiers - 1;
 
+  // Compute dynamic vertical coordinates so both new and saved runs render vertically
+  const stepY = 104;
+  const topPad = fogActive ? 115 : 70;
+  const bottomPad = 56;
+  const boardW = 620;
+  const boardH = topPad + maxVisibleTier * stepY + bottomPad;
+
+  const posMap = {};
+  for (let tierIdx = 0; tierIdx <= maxVisibleTier; tierIdx++) {
+    const laneIds = map.tiers[tierIdx] || [];
+    const count = laneIds.length;
+    const vy = Math.round(boardH - bottomPad - tierIdx * stepY);
+    laneIds.forEach((nid, laneIdx) => {
+      const vx = count <= 1
+        ? 310
+        : Math.round(115 + (laneIdx / (count - 1)) * 390);
+      posMap[nid] = { x: vx, y: vy };
+    });
+  }
+
+  const visibleNodes = Object.values(map.nodes).filter((n) => n.tier <= maxVisibleTier);
+
+  // Build SVG connecting lines between visible tiers
   const linesSvg = [];
-  for (const node of nodesArr) {
+  for (const node of visibleNodes) {
+    const p1 = posMap[node.id];
+    if (!p1) continue;
     for (const nextId of node.nextIds) {
       const target = map.nodes[nextId];
-      if (!target) continue;
+      if (!target || target.tier > maxVisibleTier) continue;
+      const p2 = posMap[target.id];
+      if (!p2) continue;
+
       const isTraversed = map.visitedIds.includes(node.id) && map.visitedIds.includes(target.id);
       const isAvailableEdge = node.id === map.currentNodeId && reachable.has(target.id);
-      const stroke = isTraversed ? '#d8a74a' : isAvailableEdge ? '#e06d38' : 'rgba(156, 134, 96, 0.32)';
+      const isFogEdge = target.tier === curTier + 3;
+      const stroke = isTraversed
+        ? '#d8a74a'
+        : isAvailableEdge
+          ? '#e06d38'
+          : isFogEdge
+            ? 'rgba(156, 134, 96, 0.22)'
+            : 'rgba(156, 134, 96, 0.36)';
       const dash = isTraversed ? '' : 'stroke-dasharray="6 5"';
       const width = isTraversed || isAvailableEdge ? 3 : 2;
-      linesSvg.push(`<line x1="${node.x}" y1="${node.y}" x2="${target.x}" y2="${target.y}" stroke="${stroke}" stroke-width="${width}" ${dash} />`);
+      linesSvg.push(`<line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="${stroke}" stroke-width="${width}" ${dash} />`);
     }
   }
+
+  const stagesLeft = (totalTiers - 1) - curTier;
 
   root.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:10px">
@@ -36,10 +77,17 @@ export function renderMapView(root, state, actions) {
     </div>
 
     <div class="map-shell">
-      <div class="parchment-board">
-        <div class="map-canvas-area">
-          <svg class="map-svg" viewBox="0 0 960 500">${linesSvg.join('')}</svg>
-          ${nodesArr.map((n) => {
+      <div class="parchment-board" id="parchment-board">
+        <div class="map-canvas-area" style="height:${boardH}px">
+          ${fogActive ? `
+            <div class="map-fog-curtain">
+              <span class="map-fog-pill">${t('fogBannerText', { left: stagesLeft })}</span>
+            </div>
+          ` : ''}
+          <svg class="map-svg" viewBox="0 0 ${boardW} ${boardH}">${linesSvg.join('')}</svg>
+          ${visibleNodes.map((n) => {
+            const p = posMap[n.id];
+            const isFogNode = n.tier === curTier + 3 && n.tier < totalTiers - 1;
             const meta = NODE_META[n.type] || NODE_META.arena;
             const isCurrent = n.id === map.currentNodeId;
             const isVisited = n.visited;
@@ -49,12 +97,13 @@ export function renderMapView(root, state, actions) {
               isCurrent ? 'current' : '',
               isVisited && !isCurrent ? 'visited' : '',
               isReachable ? 'reachable' : '',
-              n.type === 'boss' || n.isMidBoss ? 'boss-node' : '',
+              isFogNode ? 'fog-node' : '',
+              (!isFogNode && (n.type === 'boss' || n.isMidBoss)) ? 'boss-node' : '',
             ].join(' ');
             return `
-              <button class="${cls}" data-nid="${n.id}" style="left:${n.x}px;top:${n.y}px" ${isReachable ? '' : 'aria-disabled="true"'}>
-                <span class="node-icon">${meta.icon}</span>
-                <span class="node-tier">${n.tier === 8 ? 'BOSS' : n.tier === 0 ? 'START' : `T${n.tier}`}</span>
+              <button class="${cls}" data-nid="${n.id}" style="left:${p.x}px;top:${p.y}px" ${isReachable ? '' : 'aria-disabled="true"'}>
+                <span class="node-icon">${isFogNode ? '❓' : meta.icon}</span>
+                <span class="node-tier">${n.tier === 8 && !isFogNode ? 'BOSS' : n.tier === 0 ? 'START' : `T${n.tier}`}</span>
               </button>
             `;
           }).join('')}
@@ -71,7 +120,7 @@ export function renderMapView(root, state, actions) {
             <span>💀 ${getNodeMetaLoc('elite', NODE_META.elite).label}</span>
             <span>⚖️ ${getNodeMetaLoc('market', NODE_META.market).label}</span>
             <span>⚒️ ${getNodeMetaLoc('blacksmith', NODE_META.blacksmith).label}</span>
-            <span>🌿 ${getNodeMetaLoc('medicus', NODE_META.medicus).label}</span>
+            <span>♨️ ${getNodeMetaLoc('medicus', NODE_META.medicus).label}</span>
             <span>⛓️ ${getNodeMetaLoc('recruit', NODE_META.recruit).label}</span>
             <span>🛡️ ${getNodeMetaLoc('training', NODE_META.training).label}</span>
             <span>📜 ${getNodeMetaLoc('event', NODE_META.event).label}</span>
@@ -83,6 +132,13 @@ export function renderMapView(root, state, actions) {
     </div>
   `;
 
+  // Auto-scroll vertical board so current node and upcoming stages are centered
+  const boardEl = root.querySelector('#parchment-board');
+  const curPos = posMap[map.currentNodeId];
+  if (boardEl && curPos) {
+    boardEl.scrollTop = Math.max(0, curPos.y - boardEl.clientHeight + 130);
+  }
+
   root.querySelector('#btn-back-ludus')?.addEventListener('click', () => {
     audio.playClick();
     actions.goTo('ludus');
@@ -92,8 +148,23 @@ export function renderMapView(root, state, actions) {
   root.querySelectorAll('.map-node').forEach((btn) => {
     const nid = btn.dataset.nid;
     const node = map.nodes[nid];
+    const isFogNode = node.tier === curTier + 3 && node.tier < totalTiers - 1;
 
     btn.addEventListener('mouseenter', () => {
+      if (isFogNode) {
+        previewBox.innerHTML = `
+          <div style="display:flex;align-items:center;gap:8px">
+            <span style="font-size:1.5rem">❓</span>
+            <div>
+              <h3 style="font-size:1rem">${t('fogNodeTitle')}</h3>
+              <div class="muted" style="font-size:0.76rem">${t('stageLabel', { tier: node.tier })}</div>
+            </div>
+          </div>
+          <p style="font-size:0.82rem;line-height:1.45">${t('fogNodeDesc')}</p>
+        `;
+        return;
+      }
+
       const baseMeta = NODE_META[node.type] || NODE_META.arena;
       const metaLoc = getNodeMetaLoc(node.type, baseMeta);
       const isReach = reachable.has(nid);
