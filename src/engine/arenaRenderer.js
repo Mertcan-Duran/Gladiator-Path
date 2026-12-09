@@ -640,7 +640,7 @@ function drawIronChain(ctx, sim, c, isHovered, time) {
   const { ax, ay, bx, by } = ep;
   const dist = Math.hypot(bx - ax, by - ay);
   const tension = Math.min(1, dist / Math.max(1, c.maxLen));
-  const sag = Math.max(1.5, (1 - tension) * 22);
+  const sag = Math.max(1.5, (1 - tension) * (c.kind === 'stone' ? 10 : 22));
   const tremor = tension >= 0.94 ? Math.sin(time * 42) * 0.9 : 0;
   const midX = (ax + bx) * 0.5;
   const midY = (ay + by) * 0.5 + sag + tremor;
@@ -655,7 +655,7 @@ function drawIronChain(ctx, sim, c, isHovered, time) {
   ctx.stroke();
 
   const approxLen = Math.hypot(midX - ax, midY - ay) + Math.hypot(bx - midX, by - midY);
-  const steps = Math.max(6, Math.ceil(approxLen / 7.5));
+  const steps = Math.max(5, Math.ceil(approxLen / (c.kind === 'stone' ? 6.0 : 7.5)));
   const flash = (c.flashTimer || 0) > 0;
 
   for (let i = 0; i <= steps; i++) {
@@ -717,50 +717,49 @@ function drawArenaProp(ctx, prop) {
   const y = Math.round(prop.y);
 
   if (prop.kind === 'stone') {
-    const r = prop.r || 15;
-    // Sand shadow beneath round stone boulder
+    const r = prop.r || 8;
+    // Sand shadow beneath compact ankle stone ball
     ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
     ctx.beginPath();
-    ctx.ellipse(x + 2, y + r * 0.62, r * 1.08, r * 0.48, 0, 0, Math.PI * 2);
+    ctx.ellipse(x + 1, y + r * 0.55, r * 1.05, r * 0.45, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Carved spherical boulder
+    // Carved spherical ankle weight
     ctx.fillStyle = '#6f685d';
     ctx.strokeStyle = '#1b1714';
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.arc(x, y - 2, r, 0, Math.PI * 2);
+    ctx.arc(x, y - 1, r, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
     // Lower-right shadow crescent
     ctx.fillStyle = '#48423a';
     ctx.beginPath();
-    ctx.arc(x + 2, y + 1, r - 2.5, 0.15, Math.PI * 0.95);
+    ctx.arc(x + 1, y + 0.5, r - 1.5, 0.15, Math.PI * 0.95);
     ctx.fill();
 
     // Sunlit upper-left rim
     ctx.fillStyle = '#a8a093';
     ctx.beginPath();
-    ctx.arc(x - 3, y - 5, r * 0.62, Math.PI * 0.95, Math.PI * 1.85);
+    ctx.arc(x - 1.5, y - 2.5, r * 0.55, Math.PI * 0.95, Math.PI * 1.85);
     ctx.fill();
 
-    // Weathered pixel stone chisel marks
+    // Compact weathered pixel chisel marks
     ctx.fillStyle = '#3d3730';
-    ctx.fillRect(x - 6, y - 5, 3, 2);
-    ctx.fillRect(x + 3, y + 2, 4, 2);
-    ctx.fillRect(x - 2, y + 5, 2, 2);
+    ctx.fillRect(x - 3, y - 3, 2, 1);
+    ctx.fillRect(x + 1, y + 1, 2, 2);
 
     // Forged black iron shackle ring bolted on top
     ctx.strokeStyle = '#0c0c10';
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 2.0;
     ctx.beginPath();
-    ctx.arc(x, y - r + 4, 4.5, 0, Math.PI * 2);
+    ctx.arc(x, y - r + 2, 2.8, 0, Math.PI * 2);
     ctx.stroke();
     ctx.strokeStyle = '#5e6573';
-    ctx.lineWidth = 1.2;
+    ctx.lineWidth = 1.0;
     ctx.beginPath();
-    ctx.arc(x, y - r + 4, 4.5, Math.PI, Math.PI * 1.9);
+    ctx.arc(x, y - r + 2, 2.8, Math.PI, Math.PI * 1.9);
     ctx.stroke();
   } else if (prop.kind === 'pillar') {
     const r = prop.r || 22;
