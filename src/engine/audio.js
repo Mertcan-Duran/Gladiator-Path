@@ -85,6 +85,18 @@ class SoundEngine {
     osc.start(now);
     osc.stop(now + 0.18);
 
+    // Low-end impact thud
+    const thud = ctx.createOscillator();
+    const thudGain = ctx.createGain();
+    thud.type = 'sine';
+    thud.frequency.setValueAtTime(125, now);
+    thud.frequency.exponentialRampToValueAtTime(42, now + 0.12);
+    thudGain.gain.setValueAtTime(heavy ? 0.16 : 0.09, now);
+    thudGain.gain.exponentialRampToValueAtTime(0.001, now + 0.125);
+    thud.connect(thudGain).connect(ctx.destination);
+    thud.start(now);
+    thud.stop(now + 0.13);
+
     // Impact noise burst
     this._noiseBurst(heavy ? 0.14 : 0.08, heavy ? 900 : 1800, heavy ? 0.11 : 0.07);
   }
@@ -103,6 +115,18 @@ class SoundEngine {
     osc.connect(gain).connect(ctx.destination);
     osc.start(now);
     osc.stop(now + 0.14);
+
+    // Bright bronze clang harmonic
+    const clang = ctx.createOscillator();
+    const clangGain = ctx.createGain();
+    clang.type = 'triangle';
+    clang.frequency.setValueAtTime(760, now);
+    clang.frequency.exponentialRampToValueAtTime(520, now + 0.14);
+    clangGain.gain.setValueAtTime(0.06, now);
+    clangGain.gain.exponentialRampToValueAtTime(0.001, now + 0.145);
+    clang.connect(clangGain).connect(ctx.destination);
+    clang.start(now);
+    clang.stop(now + 0.15);
   }
 
   playNetCast() {

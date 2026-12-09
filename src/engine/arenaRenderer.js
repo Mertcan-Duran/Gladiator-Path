@@ -102,6 +102,16 @@ export function renderArena(canvas, sim, { selectedUnitIds = [], hoverUnitId = n
   if (!cachedBackdrop) buildArenaBackdrop();
 
   ctx.clearRect(0, 0, ARENA_W, ARENA_H);
+  ctx.fillStyle = '#100a08';
+  ctx.fillRect(0, 0, ARENA_W, ARENA_H);
+
+  ctx.save();
+  if (sim.shakeTimer > 0 && sim.shakeIntensity > 0) {
+    const mag = sim.shakeIntensity * (sim.shakeTimer / Math.max(0.01, sim.shakeDuration || 0.15));
+    const sx = (Math.random() * 2 - 1) * mag;
+    const sy = (Math.random() * 2 - 1) * mag;
+    ctx.translate(sx, sy);
+  }
   ctx.drawImage(cachedBackdrop, 0, 0);
 
   // Animated spectator silhouettes & crimson banners in upper tiers
@@ -117,12 +127,21 @@ export function renderArena(canvas, sim, { selectedUnitIds = [], hoverUnitId = n
     ctx.restore();
   }
 
-  // Persistent blood splatters
+  // Persistent layered blood splatters & pools
   for (const b of sim.bloodDecals) {
+    ctx.save();
+    ctx.globalAlpha = b.alpha ?? 0.5;
+    ctx.fillStyle = b.color || '#760c0c';
     ctx.beginPath();
-    ctx.ellipse(b.x, b.y, b.rx, b.ry, 0, 0, Math.PI * 2);
-    ctx.fillStyle = `rgba(118, 12, 12, ${b.alpha})`;
+    ctx.ellipse(b.x, b.y, b.rx, b.ry, b.rot || 0, 0, Math.PI * 2);
     ctx.fill();
+    if (b.rx > 12) {
+      ctx.fillStyle = '#470505';
+      ctx.beginPath();
+      ctx.ellipse(b.x, b.y, b.rx * 0.58, b.ry * 0.55, b.rot || 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   // Dropped gear
@@ -190,17 +209,96 @@ export function renderArena(canvas, sim, { selectedUnitIds = [], hoverUnitId = n
     });
   }
 
-  // Slash arcs
+  // Expanding impact shockwave rings
+  if (sim.impactRings) {
+    for (const ring of sim.impactRings) {
+      const p = Math.max(0, ring.timer / Math.max(0.01, ring.maxTimer));
+      const r = ring.r + (ring.maxR - ring.r) * (1 - p);
+      ctx.save();
+      ctx.globalAlpha = p * 0.85;
+      ctx.strokeStyle = ring.color;
+      ctx.lineWidth = 3.5 * p + 0.8;
+      ctx.beginPath();
+      ctx.ellipse(ring.x, ring.y, r, r * 0.72, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // Multi-layer slash arcs & spear thrusts
   for (const s of sim.slashArcs) {
-    const p = s.timer / s.maxTimer;
+    const p = Math.max(0, s.timer / Math.max(0.01, s.maxTimer));
+    const prog = 1 - p;
     ctx.save();
-    ctx.beginPath();
-    ctx.arc(s.x, s.y, s.radius, s.angle - 0.85, s.angle + 0.85);
-    ctx.strokeStyle = s.color;
-    ctx.globalAlpha = p;
-    ctx.lineWidth = 4 * p + 1;
-    ctx.stroke();
+    ctx.lineCap = 'round';
+    if (s.isThrust) {
+      const len = s.radius * (0.65 + 0.45 * prog);
+      const ex = s.x + Math.cos(s.angle) * len;
+      const ey = s.y + Math.sin(s.angle) * len;
+      ctx.globalAlpha = p * 0.65;
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = (s.isCrit ? 10 : 7) * p + 1;
+      ctx.beginPath();
+      ctx.moveTo(s.x, s.y);
+      ctx.lineTo(ex, ey);
+      ctx.stroke();
+
+      ctx.globalAlpha = p;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.5 * p + 0.6;
+      ctx.beginPath();
+      ctx.moveTo(s.x + Math.cos(s.angle) * 6, s.y + Math.sin(s.angle) * 6);
+      ctx.lineTo(ex, ey);
+      ctx.stroke();
+    } else {
+      const startAng = s.angle - 1.05;
+      const endAng = startAng + 2.1 * Math.min(1, prog * 1.35 + 0.25);
+      ctx.globalAlpha = p * 0.55;
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = (s.isCrit ? 12 : s.isHeavy ? 9 : 6.5) * p + 1.5;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.radius, startAng, endAng);
+      ctx.stroke();
+
+      ctx.globalAlpha = p * 0.95;
+      ctx.strokeStyle = s.isCrit ? '#fff8d6' : '#ffffff';
+      ctx.lineWidth = (s.isCrit ? 3.5 : 2.2) * p + 0.5;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.radius * 0.96, startAng + 0.15, endAng);
+      ctx.stroke();
+    }
     ctx.restore();
+  }
+
+  // Impact flash starbursts
+  if (sim.hitFlashes) {
+    for (const f of sim.hitFlashes) {
+      const p = Math.max(0, f.timer / Math.max(0.01, f.maxTimer));
+      const rad = f.radius * (0.6 + 0.6 * (1 - p));
+      ctx.save();
+      ctx.translate(f.x, f.y);
+      ctx.globalAlpha = p * 0.9;
+      const grad = ctx.createRadialGradient(0, 0, 1, 0, 0, rad);
+      grad.addColorStop(0, f.core || '#ffffff');
+      grad.addColorStop(0.45, f.color || '#ff4d3d');
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(0, 0, rad, 0, Math.PI * 2);
+      ctx.fill();
+
+      const rays = f.rays || 6;
+      ctx.strokeStyle = f.core || '#ffffff';
+      ctx.lineWidth = 2.2 * p + 0.6;
+      for (let r = 0; r < rays; r++) {
+        const ang = (r / rays) * Math.PI * 2 + (1 - p) * 0.4;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(ang) * 3, Math.sin(ang) * 3);
+        ctx.lineTo(Math.cos(ang) * rad * 1.15, Math.sin(ang) * rad * 1.15);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
   }
 
   // Net projectiles in flight
@@ -220,22 +318,79 @@ export function renderArena(canvas, sim, { selectedUnitIds = [], hoverUnitId = n
     ctx.restore();
   }
 
-  // Particles (blood & sparks)
+  // Particles (arterial blood streaks, crimson mist, hot steel sparks, embers)
   for (const pt of sim.particles) {
-    ctx.fillStyle = pt.color;
-    ctx.fillRect(pt.x - pt.size / 2, pt.y - pt.size / 2, pt.size, pt.size);
+    const p = pt.maxTimer ? Math.max(0, pt.timer / pt.maxTimer) : 1;
+    if (pt.kind === 'blood') {
+      const px = pt.px ?? pt.x;
+      const py = pt.py ?? pt.y;
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = pt.color;
+      ctx.lineWidth = pt.size;
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.lineTo(pt.x, pt.y);
+      ctx.stroke();
+      ctx.fillStyle = pt.color;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, pt.size * 0.55, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    } else if (pt.kind === 'mist') {
+      ctx.save();
+      ctx.globalAlpha = p * 0.34;
+      ctx.fillStyle = pt.color || '#a81414';
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    } else if (pt.kind === 'spark') {
+      const px = pt.px ?? pt.x;
+      const py = pt.py ?? pt.y;
+      ctx.save();
+      ctx.globalAlpha = p;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = pt.color;
+      ctx.lineWidth = pt.size * 1.3;
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.lineTo(pt.x, pt.y);
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = Math.max(0.8, pt.size * 0.55);
+      ctx.beginPath();
+      ctx.moveTo((px + pt.x) * 0.5, (py + pt.y) * 0.5);
+      ctx.lineTo(pt.x, pt.y);
+      ctx.stroke();
+      ctx.restore();
+    } else {
+      ctx.save();
+      ctx.globalAlpha = 0.85;
+      ctx.fillStyle = pt.color;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, pt.size * 0.65, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
   }
 
-  // Floating combat numbers
-  ctx.font = 'bold 13px "Segoe UI", sans-serif';
+  // Punchy floating combat numbers
   ctx.textAlign = 'center';
   for (const fn of sim.floatingNumbers) {
+    const p = fn.maxTimer ? Math.max(0, fn.timer / fn.maxTimer) : Math.min(1, fn.timer);
+    const popScale = fn.isCrit ? 1 + 0.35 * Math.max(0, (p - 0.7) / 0.3) : 1;
     ctx.save();
-    ctx.globalAlpha = Math.min(1, fn.timer * 1.4);
-    ctx.fillStyle = '#000';
-    ctx.fillText(fn.text, fn.x + 1, fn.y + 1);
+    ctx.translate(fn.x, fn.y);
+    ctx.scale(popScale, popScale);
+    ctx.globalAlpha = Math.min(1, fn.timer * 1.45);
+    ctx.font = fn.isCrit ? 'bold 16px "Segoe UI", sans-serif' : 'bold 13px "Segoe UI", sans-serif';
+    ctx.strokeStyle = '#090605';
+    ctx.lineWidth = 3;
+    ctx.lineJoin = 'round';
+    ctx.strokeText(fn.text, 0, 0);
     ctx.fillStyle = fn.color;
-    ctx.fillText(fn.text, fn.x, fn.y);
+    ctx.fillText(fn.text, 0, 0);
     ctx.restore();
   }
 
@@ -260,6 +415,8 @@ export function renderArena(canvas, sim, { selectedUnitIds = [], hoverUnitId = n
     }
     ctx.restore();
   }
+
+  ctx.restore();
 
   // Subtle diagonal sunlight haze & vignette
   const vignette = ctx.createRadialGradient(ARENA_CX, ARENA_CY, 260, ARENA_CX, ARENA_CY, 560);
@@ -376,10 +533,18 @@ function drawStandingBody(ctx, u, g, scale, isSelected, isHovered, isTargeted, t
 
   const dir = Math.cos(u.facing) >= 0 ? 1 : -1;
   const stride = u.animState === 'move' ? Math.sin(u.walkPhase) * 4.5 : 0;
-  const lunge = u.animState === 'strike' ? dir * 7 : 0;
+  const strikeProgress = u.animState === 'strike'
+    ? 1 - Math.max(0, u.animTimer) / Math.max(0.01, u.animMaxTimer || 0.32)
+    : -1;
+  const lunge = strikeProgress >= 0 ? dir * Math.sin(strikeProgress * Math.PI) * 9 : 0;
+  const rx = u.hitRecoilX || 0;
+  const ry = u.hitRecoilY || 0;
+  const tilt = u.hurtTilt || 0;
 
   ctx.save();
-  ctx.translate(x + lunge, y);
+  ctx.translate(x + lunge + rx, y + ry + 10);
+  if (Math.abs(tilt) > 0.005) ctx.rotate(tilt);
+  ctx.translate(0, -10);
   ctx.scale(scale, scale);
 
   // Legs
@@ -397,7 +562,7 @@ function drawStandingBody(ctx, u, g, scale, isSelected, isHovered, isTargeted, t
 
   // Torso & Armor
   const flash = u.flashTimer > 0;
-  ctx.fillStyle = flash ? '#ffffff' : g.visual.tunic;
+  ctx.fillStyle = flash ? '#ffe6e0' : g.visual.tunic;
   ctx.fillRect(-9, -20, 18, 21);
 
   if (!flash) {
@@ -426,7 +591,7 @@ function drawStandingBody(ctx, u, g, scale, isSelected, isHovered, isTargeted, t
   }
 
   // Head & Roman Helmet
-  ctx.fillStyle = flash ? '#ffffff' : g.visual.skin;
+  ctx.fillStyle = flash ? '#ffe6e0' : g.visual.skin;
   ctx.beginPath();
   ctx.arc(0, -27, 7, 0, Math.PI * 2);
   ctx.fill();
@@ -434,7 +599,7 @@ function drawStandingBody(ctx, u, g, scale, isSelected, isHovered, isTargeted, t
   drawHelmet(ctx, g.armor.helmetStyle, dir, g.isBoss, u.team);
 
   // Weapon & Offhand
-  drawWeaponAndShield(ctx, g.weapon.archetype, dir, u.animState === 'strike', u.shieldRaiseTimer > 0);
+  drawWeaponAndShield(ctx, g.weapon.archetype, dir, strikeProgress, u.shieldRaiseTimer > 0);
 
   // Rooted Retiarius Net overlay
   if (u.rootedTimer > 0) {
@@ -497,8 +662,20 @@ function drawHelmet(ctx, style, dir, isBoss, team) {
   }
 }
 
-function drawWeaponAndShield(ctx, arch, dir, striking, blocking) {
-  const swing = striking ? 0.85 * dir : -0.2 * dir;
+function drawWeaponAndShield(ctx, arch, dir, strikeProgress, blocking) {
+  let swing = -0.2 * dir;
+  let thrustOffset = 0;
+  if (strikeProgress >= 0) {
+    if (arch === 'spear' || arch === 'trident_net') {
+      swing = 0.45 * dir;
+      thrustOffset = Math.sin(strikeProgress * Math.PI) * 10;
+    } else {
+      // Wind back briefly then cleave forward smoothly
+      swing = strikeProgress < 0.3
+        ? (-0.2 - (strikeProgress / 0.3) * 0.45) * dir
+        : (-0.65 + ((strikeProgress - 0.3) / 0.7) * 1.8) * dir;
+    }
+  }
 
   // Offhand shield / second weapon
   if (arch === 'gladius' || arch === 'spear') {
@@ -527,7 +704,7 @@ function drawWeaponAndShield(ctx, arch, dir, striking, blocking) {
 
   // Primary Weapon
   ctx.save();
-  ctx.translate(dir * 8, -13);
+  ctx.translate(dir * (8 + thrustOffset), -13);
   ctx.rotate(swing);
   if (arch === 'spear' || arch === 'trident_net') {
     ctx.strokeStyle = '#634328';

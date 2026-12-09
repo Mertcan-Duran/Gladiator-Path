@@ -40,9 +40,15 @@ export class CombatSimulation {
     this.footprints = [];
     this.particles = [];
     this.slashArcs = [];
+    this.hitFlashes = [];
+    this.impactRings = [];
     this.floatingNumbers = [];
     this.droppedGear = [];
     this.netProjectiles = [];
+    this.hitstopTimer = 0;
+    this.shakeTimer = 0;
+    this.shakeDuration = 0.15;
+    this.shakeIntensity = 0;
     this.logs = [];
     this.stats = { ordersGiven: 0, ordersObeyed: 0, ordersDefied: 0, playerKills: 0, bonusGold: 0 };
 
@@ -105,6 +111,11 @@ export class CombatSimulation {
       state: 'alive', // 'alive' | 'downed' | 'dead'
       animState: 'idle',
       animTimer: 0,
+      animMaxTimer: 0.25,
+      hitRecoilX: 0,
+      hitRecoilY: 0,
+      hurtTilt: 0,
+      bloodDripAccum: 0,
       walkPhase: Math.random() * 6,
       attackCooldown: 0.4 + Math.random() * 0.4,
       netCooldown: g.weapon.special === 'net_cast' ? 1.5 : 999,
@@ -144,7 +155,7 @@ export class CombatSimulation {
     const targets = this.units.filter((u) => unitIds.includes(u.id) && u.team === 'player' && u.state === 'alive');
     if (!targets.length) return { ok: false, reason: 'No living gladiator selected' };
 
-    this.shoutCooldown = this.ruleId === 'heavy_mist' ? 2.4 : 1.6;
+    this.shoutCooldown = this.ruleId === 'heavy_mist' ? 2.0 : 1.25;
     const results = [];
 
     for (const u of targets) {
@@ -168,7 +179,7 @@ export class CombatSimulation {
           targetId,
           anchorX: u.x,
           anchorY: u.y,
-          timer: 6.5,
+          timer: 8.5,
           defying: false,
         };
         u.speechBubble = { text: evalRes.bark, color: '#f2c96d', timer: 2.4 };
@@ -181,7 +192,7 @@ export class CombatSimulation {
           targetId: null,
           anchorX: u.x,
           anchorY: u.y,
-          timer: 5.0,
+          timer: 6.5,
           defying: true,
         };
         u.speechBubble = { text: evalRes.bark, color: '#ff6e66', timer: 2.9 };
@@ -206,9 +217,37 @@ export class CombatSimulation {
     return evaluateObedience(unit, command, { nearbyEnemies, protectTarget, recentOrders }, false);
   }
 
+  _triggerImpactFeel(shakePx, shakeDur, hitstopSec = 0) {
+    if (shakePx >= this.shakeIntensity || this.shakeTimer <= 0) {
+      this.shakeIntensity = shakePx;
+      this.shakeTimer = shakeDur;
+      this.shakeDuration = shakeDur;
+    }
+    if (hitstopSec > 0) {
+      this.hitstopTimer = Math.max(this.hitstopTimer, hitstopSec);
+    }
+  }
+
   step(rawDt) {
     if (this.finished || this.speed === 0) return;
-    const dt = Math.min(0.05, rawDt) * this.speed;
+    const clampedRaw = Math.min(0.05, rawDt);
+    if (this.shakeTimer > 0) this.shakeTimer = Math.max(0, this.shakeTimer - clampedRaw);
+
+    if (this.hitstopTimer > 0) {
+      this.hitstopTimer = Math.max(0, this.hitstopTimer - clampedRaw);
+      const decay = clampedRaw * 0.35;
+      for (let i = this.hitFlashes.length - 1; i >= 0; i--) {
+        this.hitFlashes[i].timer -= decay;
+        if (this.hitFlashes[i].timer <= 0) this.hitFlashes.splice(i, 1);
+      }
+      for (let i = this.impactRings.length - 1; i >= 0; i--) {
+        this.impactRings[i].timer -= decay;
+        if (this.impactRings[i].timer <= 0) this.impactRings.splice(i, 1);
+      }
+      return;
+    }
+
+    const dt = clampedRaw * this.speed;
     this.time += dt;
     if (this.shoutCooldown > 0) this.shoutCooldown = Math.max(0, this.shoutCooldown - dt);
 
@@ -253,19 +292,19 @@ export class CombatSimulation {
 
     // Ring of Fire tightening & burn damage
     if (this.ruleId === 'no_mercy_ring') {
-      this.fireRingScale = Math.max(0.42, 1.0 - (this.time / 28) * 0.58);
+      this.fireRingScale = Math.max(0.42, 1.0 - (this.time / 46) * 0.58);
       for (const u of [...alivePlayers, ...aliveEnemies]) {
         const ovalDist = Math.hypot((u.x - ARENA_CX) / (ARENA_RX - 18), (u.y - ARENA_CY) / (ARENA_RY - 16));
         if (ovalDist > this.fireRingScale) {
-          const burn = 6 * dt;
+          const burn = 4.5 * dt;
           u.hp -= burn;
           if (Math.random() < dt * 6) {
             this.particles.push({ x: u.x, y: u.y - 6, vx: (Math.random() - 0.5) * 30, vy: -45, color: '#ff7b29', size: 3, timer: 0.35 });
           }
           // Nudge inward away from flames
           const ang = Math.atan2(ARENA_CY - u.y, ARENA_CX - u.x);
-          u.x += Math.cos(ang) * 36 * dt;
-          u.y += Math.sin(ang) * 36 * dt;
+          u.x += Math.cos(ang) * 28 * dt;
+          u.y += Math.sin(ang) * 28 * dt;
           if (u.hp <= 0) {
             this._downUnit(u, null, 'Ring of Fire');
           }
@@ -322,6 +361,10 @@ export class CombatSimulation {
     if (u.flashTimer > 0) u.flashTimer -= dt;
     if (u.shieldRaiseTimer > 0) u.shieldRaiseTimer -= dt;
     if (u.staggerTimer > 0) u.staggerTimer -= dt;
+    const recoilDecay = Math.pow(0.001, dt);
+    u.hitRecoilX *= recoilDecay;
+    u.hitRecoilY *= recoilDecay;
+    u.hurtTilt *= recoilDecay;
     if (u.animTimer > 0) {
       u.animTimer -= dt;
       if (u.animTimer <= 0 && u.animState !== 'move') u.animState = 'idle';
@@ -340,11 +383,29 @@ export class CombatSimulation {
       u.bleedTimer -= dt;
       u.hp -= u.bleedDps * dt;
       if (Math.random() < dt * 4) {
-        this._spawnBlood(u.x, u.y, 1);
+        this._spawnBlood(u.x, u.y, 2, null, 0.55);
       }
       if (u.hp <= 0) {
         this._downUnit(u, null, t('bledOut'));
         return;
+      }
+    }
+
+    // Wounded blood trail droplets on sand
+    if (u.hp < u.maxHp * 0.45 || u.bleedTimer > 0) {
+      u.bloodDripAccum += dt * (u.animState === 'move' ? 1.4 : 1.0);
+      if (u.bloodDripAccum >= 0.55) {
+        u.bloodDripAccum = 0;
+        this.bloodDecals.push({
+          x: u.x + (Math.random() * 8 - 4),
+          y: u.y + 9 + (Math.random() * 5 - 2.5),
+          rx: 2.2 + Math.random() * 2.2,
+          ry: 1.4 + Math.random() * 1.4,
+          rot: Math.random() * Math.PI,
+          alpha: 0.42 + Math.random() * 0.18,
+          color: '#8a1010',
+        });
+        if (this.bloodDecals.length > 220) this.bloodDecals.shift();
       }
     }
 
@@ -376,7 +437,7 @@ export class CombatSimulation {
     }
 
     // Stamina regen (sprinting retreat drains stamina instead of giving infinite escape)
-    const regenRate = cmd === 'defend' ? 14 : cmd === 'hold' ? 10 : cmd === 'retreat' ? -9 : 6.5;
+    const regenRate = cmd === 'defend' ? 11.5 : cmd === 'hold' ? 8.5 : cmd === 'retreat' ? -7.5 : 5.5;
     u.stamina = Math.max(0, Math.min(u.maxStamina, u.stamina + regenRate * dt));
 
     // Pick target foe
@@ -429,7 +490,7 @@ export class CombatSimulation {
         if (u.shieldRaiseTimer <= 0) u.shieldRaiseTimer = 0.35;
         wantsAttack = nearestDist <= u.source.weapon.range + 8 && u.attackCooldown <= 0;
       } else {
-        const hasSprint = u.stamina > 25 && u.retreatTime < 2.8;
+        const hasSprint = u.stamina > 25 && u.retreatTime < 3.8;
         moveSpeed *= hasSprint ? 1.02 : 0.76;
         const dx = u.x - nearestFoe.x;
         const dy = u.y - nearestFoe.y;
@@ -485,7 +546,7 @@ export class CombatSimulation {
       // attack, focus, finish — flank/surround + intercept moving foes
       if (cmd === 'finish') moveSpeed *= 1.16;
       const targetSpeed = Math.hypot(target.vx, target.vy);
-      if (targetSpeed > 25) moveSpeed *= 1.14; // Pursuit surge to catch runners
+      if (targetSpeed > 18) moveSpeed *= 1.14; // Pursuit surge to catch runners
 
       const dist = Math.hypot(target.x - u.x, target.y - u.y);
       u.facing = Math.atan2(target.y - u.y, target.x - u.x);
@@ -508,10 +569,10 @@ export class CombatSimulation {
       u.vy = (gdy / gDist) * moveSpeed;
       u.x += u.vx * dt;
       u.y += u.vy * dt;
-      u.walkPhase += dt * 11;
+      u.walkPhase += dt * 7.5;
       if (u.animTimer <= 0) u.animState = 'move';
       u.stepDistAccum += moveSpeed * dt;
-      if (u.stepDistAccum > 32) {
+      if (u.stepDistAccum > 26) {
         u.stepDistAccum = 0;
         this.footprints.push({ x: u.x, y: u.y + 10, angle: u.facing, alpha: 0.25 });
         if (this.footprints.length > 90) this.footprints.shift();
@@ -531,7 +592,7 @@ export class CombatSimulation {
   _computeAttackGoal(u, target, allies) {
     // Lead moving targets so pursuers cut off their escape path
     const targetSpd = Math.hypot(target.vx, target.vy);
-    const leadT = targetSpd > 25 ? 0.38 : 0;
+    const leadT = targetSpd > 18 ? 0.42 : 0;
     const baseX = target.x + target.vx * leadT;
     const baseY = target.y + target.vy * leadT;
 
@@ -543,7 +604,7 @@ export class CombatSimulation {
     }
 
     const idx = mob.findIndex((m) => m.id === u.id);
-    const baseAngle = targetSpd > 25
+    const baseAngle = targetSpd > 18
       ? Math.atan2(target.vy, target.vx) // Slot 0 cuts directly ahead of runner's path!
       : Math.atan2(u.y - target.y, u.x - target.x);
     const angleOffset = (idx / mob.length) * Math.PI * 2;
@@ -607,19 +668,29 @@ export class CombatSimulation {
     attacker.attackCooldown = 1 / Math.max(0.45, attacker.derived.attackSpeed * speedBonus);
     attacker.stamina = Math.max(0, attacker.stamina - w.staminaCost);
     attacker.animState = 'strike';
-    attacker.animTimer = 0.26;
+    attacker.animTimer = 0.32;
+    attacker.animMaxTimer = 0.32;
     attacker.facing = Math.atan2(defender.y - attacker.y, defender.x - attacker.x);
 
-    // Visual slash arc
-    this.slashArcs.push({
-      x: attacker.x + Math.cos(attacker.facing) * 18,
-      y: attacker.y - 10 + Math.sin(attacker.facing) * 14,
+    const hitX = (attacker.x + defender.x) * 0.52;
+    const hitY = (attacker.y + defender.y) * 0.5 - 12;
+    const isHeavy = w.special === 'cleave_break' || cmd === 'finish';
+    const isThrust = w.archetype === 'spear' || w.archetype === 'trident_net';
+
+    // Visual slash arc or spear thrust
+    const slashObj = {
+      x: attacker.x + Math.cos(attacker.facing) * 16,
+      y: attacker.y - 12 + Math.sin(attacker.facing) * 10,
       angle: attacker.facing,
-      radius: w.range * 0.72,
-      color: cmd === 'finish' ? '#ff6a4d' : '#f4e8c8',
-      timer: 0.22,
-      maxTimer: 0.22,
-    });
+      radius: w.range * 0.78,
+      color: cmd === 'finish' ? '#ff6a4d' : '#fff1d0',
+      isThrust,
+      isHeavy,
+      isCrit: false,
+      timer: 0.28,
+      maxTimer: 0.28,
+    };
+    this.slashArcs.push(slashObj);
 
     // Block check
     const defCmd = defender.order?.command || 'attack';
@@ -645,20 +716,28 @@ export class CombatSimulation {
       defender.shieldRaiseTimer = 0.32;
       defender.animState = 'block';
       defender.animTimer = 0.22;
+      defender.animMaxTimer = 0.22;
+      defender.hitRecoilX = Math.cos(attacker.facing) * 5;
+      defender.hitRecoilY = Math.sin(attacker.facing) * 3;
       audio.playShieldBlock();
-      this._spawnSparks((attacker.x + defender.x) / 2, (attacker.y + defender.y) / 2 - 12, 7);
-      this.floatingNumbers.push({ x: defender.x, y: defender.y - 36, text: t('floatBlock'), color: '#b9d4e8', timer: 0.85 });
+      this._spawnSparks(hitX, hitY, 12, attacker.facing + Math.PI);
+      this.hitFlashes.push({ x: hitX, y: hitY, color: '#b9dcff', core: '#ffffff', radius: 18, rays: 6, timer: 0.14, maxTimer: 0.14 });
+      this.impactRings.push({ x: hitX, y: hitY, r: 6, maxR: 30, color: '#cfe6ff', timer: 0.22, maxTimer: 0.22 });
+      this._triggerImpactFeel(2.4, 0.09, 0);
+      this.floatingNumbers.push({ x: defender.x, y: defender.y - 36, text: t('floatBlock'), color: '#b9d4e8', vy: -26, timer: 0.85, maxTimer: 0.85 });
 
       // Murmillo shield bash counter
       if (defender.source.weapon.special === 'shield_bash' && Math.random() < 0.38) {
         attacker.staggerTimer = 0.45;
-        this.floatingNumbers.push({ x: attacker.x, y: attacker.y - 42, text: t('floatBashed'), color: '#f2be5c', timer: 0.85 });
+        this.impactRings.push({ x: attacker.x, y: attacker.y - 12, r: 6, maxR: 36, color: '#f2be5c', timer: 0.24, maxTimer: 0.24 });
+        this._triggerImpactFeel(4.8, 0.15, 0.03);
+        this.floatingNumbers.push({ x: attacker.x, y: attacker.y - 42, text: t('floatBashed'), color: '#f2be5c', vy: -28, timer: 0.85, maxTimer: 0.85 });
       }
       return;
     }
 
-    // Damage calculation
-    let dmg = attacker.derived.damage * (0.88 + Math.random() * 0.24);
+    // Damage calculation (0.78 pacing factor for longer tactical clashes)
+    let dmg = attacker.derived.damage * 0.78 * (0.88 + Math.random() * 0.24);
     if (this.ruleId === 'blood_sand') dmg *= 1.25;
     if (cmd === 'finish') dmg *= 1.32;
     if (defCmd === 'finish') dmg *= 1.25;
@@ -667,7 +746,11 @@ export class CombatSimulation {
 
     let critChance = attacker.derived.critChance + (cmd === 'finish' ? 12 : 0);
     const isCrit = Math.random() * 100 < critChance;
-    if (isCrit) dmg *= (this.ruleId === 'heavy_mist' ? 1.8 : 1.55);
+    if (isCrit) {
+      dmg *= (this.ruleId === 'heavy_mist' ? 1.8 : 1.55);
+      slashObj.isCrit = true;
+      slashObj.color = '#ffcf5c';
+    }
 
     const mitigation = w.special === 'cleave_break' ? defender.derived.armorMitigation * 0.55 : defender.derived.armorMitigation;
     let finalDmg = Math.max(4, Math.round(dmg - mitigation * 0.48));
@@ -676,16 +759,21 @@ export class CombatSimulation {
     }
 
     defender.hp -= finalDmg;
-    defender.flashTimer = 0.18;
+    defender.flashTimer = isCrit ? 0.22 : 0.15;
     defender.animState = 'hurt';
-    defender.animTimer = 0.18;
+    defender.animTimer = 0.22;
+    defender.animMaxTimer = 0.22;
+    const rMag = isCrit ? 11 : isHeavy ? 8 : 5;
+    defender.hitRecoilX = Math.cos(attacker.facing) * rMag;
+    defender.hitRecoilY = Math.sin(attacker.facing) * (rMag * 0.6);
+    defender.hurtTilt = (Math.cos(attacker.facing) >= 0 ? 1 : -1) * (isCrit ? 0.34 : 0.2);
     attacker.damageDealt += finalDmg;
 
     // Legendary weapon passives
     if (w.passiveId === 'lifesteal' && attacker.state === 'alive') {
       const heal = Math.max(2, Math.round(finalDmg * 0.18));
       attacker.hp = Math.min(attacker.maxHp, attacker.hp + heal);
-      this.floatingNumbers.push({ x: attacker.x, y: attacker.y - 44, text: `+${heal}`, color: '#6ee684', timer: 0.75 });
+      this.floatingNumbers.push({ x: attacker.x, y: attacker.y - 44, text: `+${heal}`, color: '#6ee684', vy: -26, timer: 0.75, maxTimer: 0.75 });
     }
     if (w.passiveId === 'thunder' && Math.random() < 0.25) {
       defender.staggerTimer = 0.45;
@@ -700,21 +788,47 @@ export class CombatSimulation {
     // Special effects: bleed & spear brace
     if ((w.special === 'bleed' && Math.random() < 0.48) || (this.ruleId === 'blood_sand' && Math.random() < 0.25)) {
       defender.bleedTimer = 4.0;
-      defender.bleedDps = 3.2;
-      this.floatingNumbers.push({ x: defender.x, y: defender.y - 52, text: t('floatBleed'), color: '#e84848', timer: 0.9 });
+      defender.bleedDps = 2.4;
+      this.floatingNumbers.push({ x: defender.x, y: defender.y - 52, text: t('floatBleed'), color: '#e84848', vy: -26, timer: 0.9, maxTimer: 0.9 });
     }
     if (w.special === 'brace_reach' && defCmd === 'attack' && attacker.order?.command === 'hold') {
       defender.staggerTimer = 0.5;
     }
 
     audio.playSwordHit(isCrit || w.special === 'cleave_break');
-    this._spawnBlood(defender.x, defender.y, isCrit ? 7 : 4);
+    this.hitFlashes.push({
+      x: hitX,
+      y: hitY,
+      color: isCrit ? '#ffd45c' : '#ff4d3d',
+      core: '#fff9e6',
+      radius: isCrit ? 30 : isHeavy ? 22 : 16,
+      rays: isCrit ? 8 : 5,
+      timer: isCrit ? 0.18 : 0.13,
+      maxTimer: isCrit ? 0.18 : 0.13,
+    });
+    this.impactRings.push({
+      x: hitX,
+      y: hitY,
+      r: 5,
+      maxR: isCrit ? 48 : isHeavy ? 34 : 24,
+      color: isCrit ? '#ffcf5c' : '#e33b2e',
+      timer: isCrit ? 0.28 : 0.2,
+      maxTimer: isCrit ? 0.28 : 0.2,
+    });
+    this._spawnBlood(defender.x, defender.y, isCrit ? 18 : isHeavy ? 13 : 9, attacker.facing, isCrit ? 1.45 : isHeavy ? 1.2 : 1.0);
+    if (isCrit || isHeavy) {
+      this._spawnSparks(hitX, hitY, isCrit ? 12 : 6, attacker.facing);
+    }
+    this._triggerImpactFeel(isCrit ? 7.5 : isHeavy ? 4.5 : 2.6, isCrit ? 0.2 : 0.11, isCrit ? 0.045 : isHeavy ? 0.025 : 0);
     this.floatingNumbers.push({
       x: defender.x + (Math.random() * 14 - 7),
       y: defender.y - 34,
       text: isCrit ? t('floatCrit', { dmg: finalDmg }) : `-${finalDmg}`,
       color: isCrit ? '#ffcf5c' : '#ff7a70',
-      timer: 0.95,
+      isCrit,
+      vy: isCrit ? -48 : -34,
+      timer: isCrit ? 1.15 : 0.95,
+      maxTimer: isCrit ? 1.15 : 0.95,
     });
 
     if (isCrit && attacker.team === 'player') {
@@ -731,7 +845,24 @@ export class CombatSimulation {
     defender.hp = 0;
     defender.state = 'downed';
     defender.animState = 'downed';
-    this._spawnBlood(defender.x, defender.y, 12);
+    const killAng = killer ? killer.facing : null;
+    this._spawnBlood(defender.x, defender.y, 26, killAng, 1.65);
+    this.bloodDecals.push({
+      x: defender.x,
+      y: defender.y + 8,
+      rx: 9,
+      ry: 4.5,
+      targetRx: 26 + Math.random() * 10,
+      targetRy: 13 + Math.random() * 5,
+      rot: Math.random() * Math.PI,
+      alpha: 0.72,
+      color: '#6b0a0a',
+      growing: true,
+    });
+    if (this.bloodDecals.length > 220) this.bloodDecals.shift();
+    this.impactRings.push({ x: defender.x, y: defender.y - 8, r: 8, maxR: 62, color: '#c91c1c', timer: 0.36, maxTimer: 0.36 });
+    this.hitFlashes.push({ x: defender.x, y: defender.y - 12, color: '#ff3838', core: '#fff5e0', radius: 34, rays: 8, timer: 0.22, maxTimer: 0.22 });
+    this._triggerImpactFeel(10.5, 0.28, 0.075);
     this.droppedGear.push({ x: defender.x + 14, y: defender.y + 8, angle: Math.random() * 3 });
     audio.playDeathBell();
 
@@ -790,7 +921,7 @@ export class CombatSimulation {
   _updateNetProjectiles(dt) {
     for (let i = this.netProjectiles.length - 1; i >= 0; i--) {
       const p = this.netProjectiles[i];
-      p.progress += dt * 3.1;
+      p.progress += dt * 2.4;
       if (p.progress >= 1) {
         const target = this.units.find((u) => u.id === p.targetId && u.state === 'alive');
         if (target && Math.hypot(target.x - p.tx, target.y - p.ty) < 58) {
@@ -803,11 +934,57 @@ export class CombatSimulation {
   }
 
   _updateEffects(dt) {
+    for (const b of this.bloodDecals) {
+      if (!b.growing) continue;
+      const rate = Math.min(1, dt * 1.4);
+      b.rx += (b.targetRx - b.rx) * rate;
+      b.ry += (b.targetRy - b.ry) * rate;
+      if (Math.abs(b.targetRx - b.rx) < 0.25) b.growing = false;
+    }
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.vy += 120 * dt;
+      p.px = p.x;
+      p.py = p.y;
+      if (p.kind === 'mist') {
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        const drag = Math.pow(0.08, dt);
+        p.vx *= drag;
+        p.vy = p.vy * drag - 8 * dt;
+        p.size += 16 * dt;
+      } else if (p.kind === 'blood') {
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.vy += (p.gravity || 340) * dt;
+        const drag = Math.pow(0.35, dt);
+        p.vx *= drag;
+        if (p.y >= p.groundY && p.vy > 0) {
+          if (p.leavesDecal) {
+            this.bloodDecals.push({
+              x: p.x,
+              y: p.groundY,
+              rx: p.size * 1.4,
+              ry: p.size * 0.75,
+              rot: Math.random() * Math.PI,
+              alpha: 0.45 + Math.random() * 0.2,
+              color: '#7a0d0d',
+            });
+            if (this.bloodDecals.length > 220) this.bloodDecals.shift();
+          }
+          this.particles.splice(i, 1);
+          continue;
+        }
+      } else if (p.kind === 'spark') {
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.vy += (p.gravity || 240) * dt;
+        const drag = Math.pow(0.18, dt);
+        p.vx *= drag;
+      } else {
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.vy += 120 * dt;
+      }
       p.timer -= dt;
       if (p.timer <= 0) this.particles.splice(i, 1);
     }
@@ -815,50 +992,122 @@ export class CombatSimulation {
       this.slashArcs[i].timer -= dt;
       if (this.slashArcs[i].timer <= 0) this.slashArcs.splice(i, 1);
     }
+    for (let i = this.hitFlashes.length - 1; i >= 0; i--) {
+      this.hitFlashes[i].timer -= dt;
+      if (this.hitFlashes[i].timer <= 0) this.hitFlashes.splice(i, 1);
+    }
+    for (let i = this.impactRings.length - 1; i >= 0; i--) {
+      this.impactRings[i].timer -= dt;
+      if (this.impactRings[i].timer <= 0) this.impactRings.splice(i, 1);
+    }
     for (let i = this.floatingNumbers.length - 1; i >= 0; i--) {
-      this.floatingNumbers[i].y -= 22 * dt;
-      this.floatingNumbers[i].timer -= dt;
-      if (this.floatingNumbers[i].timer <= 0) this.floatingNumbers.splice(i, 1);
+      const fn = this.floatingNumbers[i];
+      fn.vy = (fn.vy ?? -28) * Math.pow(0.18, dt);
+      fn.y += fn.vy * dt;
+      fn.timer -= dt;
+      if (fn.timer <= 0) this.floatingNumbers.splice(i, 1);
     }
   }
 
-  _spawnBlood(x, y, count) {
+  _spawnBlood(x, y, count, dirAngle = null, intensity = 1) {
+    const tones = ['#6e0a0a', '#8f1111', '#b81818', '#d42222'];
     this.bloodDecals.push({
-      x: x + (Math.random() * 18 - 9),
-      y: y + 8 + (Math.random() * 10 - 5),
-      rx: 6 + Math.random() * 11,
-      ry: 4 + Math.random() * 6,
-      alpha: 0.45 + Math.random() * 0.25,
+      x: x + (Math.random() * 14 - 7),
+      y: y + 8 + (Math.random() * 8 - 4),
+      rx: (5 + Math.random() * 7) * Math.min(1.45, intensity),
+      ry: (2.8 + Math.random() * 4) * Math.min(1.45, intensity),
+      rot: dirAngle !== null ? dirAngle : Math.random() * Math.PI,
+      alpha: 0.5 + Math.random() * 0.24,
+      color: tones[Math.floor(Math.random() * 2)],
     });
-    if (this.bloodDecals.length > 110) this.bloodDecals.shift();
 
-    for (let i = 0; i < count; i++) {
-      const ang = Math.random() * Math.PI * 2;
-      const spd = 35 + Math.random() * 85;
+    if (dirAngle !== null && intensity >= 0.9) {
+      const satCount = 2 + Math.floor(Math.random() * 3);
+      for (let i = 0; i < satCount; i++) {
+        const a = dirAngle + (Math.random() - 0.5) * 0.85;
+        const d = (12 + Math.random() * 22) * intensity;
+        this.bloodDecals.push({
+          x: x + Math.cos(a) * d,
+          y: y + 8 + Math.sin(a) * d * 0.55,
+          rx: 3 + Math.random() * 5,
+          ry: 1.8 + Math.random() * 3,
+          rot: a,
+          alpha: 0.4 + Math.random() * 0.25,
+          color: tones[Math.floor(Math.random() * 3)],
+        });
+      }
+    }
+    while (this.bloodDecals.length > 220) this.bloodDecals.shift();
+
+    // Crimson spray mist puffs
+    const mistCount = intensity >= 1.2 ? 4 : intensity >= 0.8 ? 2 : 0;
+    for (let i = 0; i < mistCount; i++) {
+      const ang = dirAngle !== null ? dirAngle + (Math.random() - 0.5) * 1.2 : Math.random() * Math.PI * 2;
+      const spd = (20 + Math.random() * 45) * intensity;
+      const timer = 0.22 + Math.random() * 0.12;
       this.particles.push({
+        kind: 'mist',
         x,
-        y: y - 10,
+        y: y - 12,
+        px: x,
+        py: y - 12,
         vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd - 40,
-        color: '#9e1616',
-        size: 2 + Math.random() * 2.5,
-        timer: 0.35 + Math.random() * 0.25,
+        vy: Math.sin(ang) * spd * 0.6 - 12,
+        size: 6 + Math.random() * 5,
+        color: '#a81414',
+        timer,
+        maxTimer: timer,
+      });
+    }
+
+    // Arterial droplets
+    for (let i = 0; i < count; i++) {
+      const isBack = dirAngle !== null && Math.random() < 0.2;
+      const ang = dirAngle !== null
+        ? (isBack ? dirAngle + Math.PI + (Math.random() - 0.5) * 1.2 : dirAngle + (Math.random() - 0.5) * 1.1)
+        : Math.random() * Math.PI * 2;
+      const spd = (70 + Math.random() * 135) * intensity * (isBack ? 0.45 : 1.0);
+      const timer = 0.4 + Math.random() * 0.35;
+      this.particles.push({
+        kind: 'blood',
+        x,
+        y: y - 12,
+        px: x,
+        py: y - 12,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd * 0.65 - (45 + Math.random() * 55),
+        groundY: y + 6 + Math.random() * 14,
+        leavesDecal: Math.random() < 0.45,
+        gravity: 340,
+        color: tones[Math.floor(Math.random() * tones.length)],
+        size: 2.0 + Math.random() * 2.8,
+        timer,
+        maxTimer: timer,
       });
     }
   }
 
-  _spawnSparks(x, y, count) {
+  _spawnSparks(x, y, count, dirAngle = null) {
     for (let i = 0; i < count; i++) {
-      const ang = Math.random() * Math.PI * 2;
-      const spd = 55 + Math.random() * 95;
+      const ang = dirAngle !== null
+        ? dirAngle + (Math.random() - 0.5) * 1.5
+        : Math.random() * Math.PI * 2;
+      const spd = 95 + Math.random() * 155;
+      const timer = 0.18 + Math.random() * 0.16;
+      const r = Math.random();
       this.particles.push({
+        kind: 'spark',
         x,
         y,
+        px: x,
+        py: y,
         vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd - 35,
-        color: '#ffd97d',
-        size: 2,
-        timer: 0.25 + Math.random() * 0.15,
+        vy: Math.sin(ang) * spd * 0.7 - 30 - Math.random() * 40,
+        gravity: 240,
+        color: r < 0.35 ? '#fff6d6' : r < 0.7 ? '#ffd066' : '#ff9933',
+        size: 1.8 + Math.random() * 1.2,
+        timer,
+        maxTimer: timer,
       });
     }
   }
