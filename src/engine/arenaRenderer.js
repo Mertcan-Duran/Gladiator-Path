@@ -1397,11 +1397,495 @@ function drawSpeechBubble(ctx, u) {
   ctx.restore();
 }
 
+const COURTYARD_DRILL_LABELS = {
+  strength: { tr: '🪵 Palus', en: '🪵 Palus', color: '#e6a350' },
+  endurance: { tr: '🎒 Koşu', en: '🎒 March', color: '#d4b46a' },
+  weapon: { tr: '⚔️ Silah', en: '⚔️ Blade', color: '#e6e9ef' },
+  defense: { tr: '🛡️ Kalkan', en: '🛡️ Shield', color: '#8ec8ff' },
+  agility: { tr: '🤸 Ayak Oyunu', en: '🤸 Footwork', color: '#f2c96d' },
+  tactics: { tr: '📋 Taktik', en: '📋 Tactics', color: '#9dd9a8' },
+  sparring: { tr: '⚔️ İdman', en: '⚔️ Sparring', color: '#f08e5a' },
+  rest: { tr: '💤 Dinleniyor', en: '💤 Resting', color: '#7ee29a' },
+};
+
+function drawCourtyardDrillBadge(ctx, x, y, drillId) {
+  const info = COURTYARD_DRILL_LABELS[drillId];
+  if (!info) return;
+  const label = getLang() === 'tr' ? info.tr : info.en;
+  ctx.save();
+  ctx.font = 'bold 9px "Segoe UI", sans-serif';
+  const w = Math.ceil(ctx.measureText(label).width) + 12;
+  const h = 14;
+  const bx = Math.round(x - w / 2);
+  const by = Math.round(y + 23 - h / 2);
+  ctx.fillStyle = 'rgba(16, 12, 9, 0.86)';
+  ctx.strokeStyle = info.color;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(bx, by, w, h, 4);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = info.color;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, Math.round(x), Math.round(y + 23));
+  ctx.restore();
+}
+
+function drawPalusPost(ctx, x, y, shakeX, hitIntensity, time) {
+  ctx.save();
+  // Sand mound base
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+  ctx.beginPath();
+  ctx.ellipse(x + 1, y + 12, 12, 4.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#8b6438';
+  ctx.beginPath();
+  ctx.ellipse(x, y + 10, 10, 3.8, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  const px = Math.round(x + shakeX);
+  const topY = y - 34;
+
+  // Heavy oak post
+  ctx.fillStyle = '#6b4728';
+  ctx.strokeStyle = '#24160d';
+  ctx.lineWidth = 1.6;
+  ctx.fillRect(px - 4, topY, 8, 45);
+  ctx.strokeRect(px - 4, topY, 8, 45);
+
+  // Top bevel & grain
+  ctx.fillStyle = '#8a5f38';
+  ctx.fillRect(px - 3, topY + 1, 6, 3);
+  ctx.fillStyle = '#472c16';
+  ctx.fillRect(px - 1, topY + 6, 2, 36);
+
+  // Iron bands
+  ctx.fillStyle = '#2b3038';
+  ctx.fillRect(px - 5, topY + 7, 10, 3);
+  ctx.fillRect(px - 5, y - 6, 10, 3);
+  ctx.fillStyle = '#6e7785';
+  ctx.fillRect(px - 4, topY + 7, 4, 1.2);
+  ctx.fillRect(px - 4, y - 6, 4, 1.2);
+
+  // Chop notches on fighter-facing side
+  ctx.fillStyle = '#24150c';
+  ctx.fillRect(px - 4, y - 20, 3, 2);
+  ctx.fillRect(px - 4, y - 14, 4, 2);
+  ctx.fillRect(px - 4, y - 9, 2, 2);
+
+  // Impact spark & flying wood chips
+  if (hitIntensity > 0.05) {
+    ctx.globalAlpha = Math.min(1, hitIntensity);
+    ctx.strokeStyle = '#ffd57a';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(px - 5, y - 17); ctx.lineTo(px - 12 * hitIntensity, y - 23 * hitIntensity);
+    ctx.moveTo(px - 5, y - 15); ctx.lineTo(px - 13 * hitIntensity, y - 13);
+    ctx.moveTo(px - 4, y - 18); ctx.lineTo(px + 2, y - 26 * hitIntensity);
+    ctx.stroke();
+
+    ctx.fillStyle = '#fff3c4';
+    ctx.fillRect(px - 6, y - 17, 3, 3);
+
+    const prog = 1 - hitIntensity;
+    const chips = [
+      [-6 - prog * 14, -18 - prog * 10 + prog * prog * 14, '#c89254'],
+      [-4 - prog * 9, -15 - prog * 14 + prog * prog * 16, '#8e5b2c'],
+      [-2 + prog * 10, -20 - prog * 11 + prog * prog * 15, '#d6a468'],
+    ];
+    chips.forEach(([ox, oy, col]) => {
+      ctx.fillStyle = col;
+      ctx.fillRect(Math.round(px + ox), Math.round(y + oy), 2.5, 2.5);
+    });
+  }
+  ctx.restore();
+}
+
+function drawTargetDummy(ctx, x, y, hitTilt, hitIntensity, time) {
+  ctx.save();
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+  ctx.beginPath();
+  ctx.ellipse(x + 1, y + 12, 11, 4.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.translate(x, y + 11);
+  if (Math.abs(hitTilt) > 0.004) ctx.rotate(hitTilt);
+
+  // Wooden base stake & crossbar
+  ctx.fillStyle = '#5c3c22';
+  ctx.strokeStyle = '#22140b';
+  ctx.lineWidth = 1.4;
+  ctx.fillRect(-3, -40, 6, 40);
+  ctx.strokeRect(-3, -40, 6, 40);
+  ctx.fillRect(-13, -32, 26, 4);
+  ctx.strokeRect(-13, -32, 26, 4);
+
+  // Burlap torso sack
+  ctx.fillStyle = '#a8875b';
+  ctx.fillRect(-7, -33, 14, 19);
+  ctx.strokeRect(-7, -33, 14, 19);
+  ctx.fillStyle = '#755632';
+  ctx.fillRect(-7, -19, 14, 2.5);
+
+  // Burlap head
+  ctx.fillStyle = '#b49266';
+  ctx.beginPath();
+  ctx.arc(0, -40, 5.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Concentric red & gold bullseye target
+  ctx.fillStyle = '#a82420';
+  ctx.beginPath();
+  ctx.arc(-2, -24, 5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#e6be58';
+  ctx.beginPath();
+  ctx.arc(-2, -24, 2.8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#8b1414';
+  ctx.fillRect(-3, -25, 2, 2);
+
+  if (hitIntensity > 0.05) {
+    ctx.globalAlpha = Math.min(1, hitIntensity);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-10, -32);
+    ctx.lineTo(6, -16);
+    ctx.stroke();
+
+    const p = 1 - hitIntensity;
+    ctx.fillStyle = '#e6ca7a';
+    ctx.fillRect(-8 - p * 12, -26 - p * 8 + p * p * 12, 2, 2);
+    ctx.fillRect(-5 - p * 8, -20 - p * 12 + p * p * 14, 2.5, 2);
+    ctx.fillRect(3 + p * 9, -24 - p * 7 + p * p * 12, 2, 2);
+  }
+  ctx.restore();
+}
+
+function drawPendulumRam(ctx, x, y, swingPhase, impactGlow) {
+  ctx.save();
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+  ctx.beginPath();
+  ctx.ellipse(x, y + 12, 16, 5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Timber A-frame rig
+  ctx.strokeStyle = '#24160d';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(x - 12, y + 11); ctx.lineTo(x, y - 42);
+  ctx.moveTo(x + 12, y + 11); ctx.lineTo(x, y - 42);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#684527';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(x - 12, y + 11); ctx.lineTo(x, y - 42);
+  ctx.moveTo(x + 12, y + 11); ctx.lineTo(x, y - 42);
+  ctx.stroke();
+
+  ctx.fillStyle = '#7e5532';
+  ctx.fillRect(x - 6, y - 44, 12, 4);
+
+  // Swinging rope & oak ram log
+  const ropeLen = 28;
+  const bobX = x + Math.sin(swingPhase) * 20;
+  const bobY = y - 42 + Math.cos(swingPhase) * ropeLen;
+
+  ctx.strokeStyle = '#c4a46e';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(x, y - 41);
+  ctx.lineTo(bobX, bobY);
+  ctx.stroke();
+
+  ctx.save();
+  ctx.translate(bobX, bobY);
+  ctx.rotate(-swingPhase * 0.35);
+  ctx.fillStyle = '#734b2a';
+  ctx.strokeStyle = '#1f130a';
+  ctx.lineWidth = 1.5;
+  ctx.fillRect(-10, -4.5, 20, 9);
+  ctx.strokeRect(-10, -4.5, 20, 9);
+  // Iron bands on ram
+  ctx.fillStyle = '#2e323a';
+  ctx.fillRect(-8, -5, 3, 10);
+  ctx.fillRect(5, -5, 3, 10);
+  ctx.fillStyle = '#8b95a3';
+  ctx.fillRect(-7, -3, 1.5, 2);
+  ctx.fillRect(6, -3, 1.5, 2);
+  ctx.restore();
+
+  if (impactGlow > 0.05) {
+    ctx.globalAlpha = Math.min(1, impactGlow);
+    ctx.strokeStyle = '#9ee4ff';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(bobX - 10, bobY); ctx.lineTo(bobX - 17 * impactGlow, bobY - 7 * impactGlow);
+    ctx.moveTo(bobX - 10, bobY); ctx.lineTo(bobX - 18 * impactGlow, bobY + 5 * impactGlow);
+    ctx.stroke();
+    ctx.fillStyle = '#fff2a6';
+    ctx.fillRect(bobX - 12, bobY - 2, 4, 4);
+  }
+  ctx.restore();
+}
+
+function drawAgilityPendulum(ctx, x, y, time, seed) {
+  ctx.save();
+  // Ground chalk ring
+  ctx.strokeStyle = 'rgba(230, 214, 176, 0.42)';
+  ctx.lineWidth = 1.4;
+  ctx.setLineDash([4, 4]);
+  ctx.beginPath();
+  ctx.ellipse(x, y + 11, 29, 11, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Central pivot post
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+  ctx.beginPath();
+  ctx.ellipse(x, y + 12, 8, 3.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#5e3e24';
+  ctx.strokeStyle = '#21140b';
+  ctx.lineWidth = 1.4;
+  ctx.fillRect(x - 2.5, y - 18, 5, 29);
+  ctx.strokeRect(x - 2.5, y - 18, 5, 29);
+  ctx.fillStyle = '#474f5c';
+  ctx.fillRect(x - 3.5, y - 20, 7, 3);
+
+  // Sweeping horizontal boom & weighted leather bag
+  const angle = time * 3.1 + seed;
+  const endX = x + Math.cos(angle) * 26;
+  const endY = y - 12 + Math.sin(angle) * 9;
+
+  ctx.strokeStyle = '#8b6138';
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.moveTo(x, y - 17);
+  ctx.lineTo(endX, endY - 4);
+  ctx.stroke();
+
+  // Weighted leather bag
+  ctx.fillStyle = '#784829';
+  ctx.strokeStyle = '#24140a';
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  ctx.ellipse(endX, endY + 2, 4.5, 6, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#b57b4c';
+  ctx.fillRect(endX - 2, endY - 2, 2, 3);
+  ctx.restore();
+}
+
+function drawTacticsBoard(ctx, x, y, time, seed) {
+  ctx.save();
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
+  ctx.beginPath();
+  ctx.ellipse(x, y + 12, 13, 4.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Easel legs
+  ctx.strokeStyle = '#5e3f25';
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.moveTo(x - 9, y + 11); ctx.lineTo(x, y - 34);
+  ctx.moveTo(x + 9, y + 11); ctx.lineTo(x, y - 34);
+  ctx.stroke();
+
+  // Chalkboard slate
+  const bx = x - 13;
+  const by = y - 33;
+  ctx.fillStyle = '#1d2421';
+  ctx.strokeStyle = '#78512e';
+  ctx.lineWidth = 2.4;
+  ctx.fillRect(bx, by, 26, 20);
+  ctx.strokeRect(bx, by, 26, 20);
+
+  // Chalk arena oval & animated X/O markers
+  ctx.strokeStyle = 'rgba(235, 228, 210, 0.72)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.ellipse(x, by + 10, 9.5, 6, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  const shift = Math.sin(time * 1.4 + seed) * 2.5;
+  // Allied O marker
+  ctx.strokeStyle = '#f2c96d';
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  ctx.arc(x - 4 + shift * 0.5, by + 11, 2, 0, Math.PI * 2);
+  ctx.stroke();
+  // Enemy X marker
+  ctx.strokeStyle = '#e86a5e';
+  ctx.beginPath();
+  ctx.moveTo(x + 2, by + 7); ctx.lineTo(x + 5, by + 10);
+  ctx.moveTo(x + 5, by + 7); ctx.lineTo(x + 2, by + 10);
+  ctx.stroke();
+
+  // Chalk tactical arrow
+  ctx.strokeStyle = '#a4e3b2';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(x - 2 + shift * 0.4, by + 10);
+  ctx.lineTo(x + 2, by + 9);
+  ctx.stroke();
+
+  // Pulsing golden command chevron above easel
+  const pulse = 0.65 + Math.sin(time * 3.5 + seed) * 0.35;
+  const chevY = by - 6 - Math.sin(time * 2.8 + seed) * 2;
+  ctx.globalAlpha = pulse;
+  ctx.strokeStyle = '#f2c96d';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(x - 4, chevY + 3);
+  ctx.lineTo(x, chevY);
+  ctx.lineTo(x + 4, chevY + 3);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawSparringDummy(ctx, x, y, hitIntensity, armSwing) {
+  ctx.save();
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+  ctx.beginPath();
+  ctx.ellipse(x, y + 12, 11, 4.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Wooden base & torso
+  ctx.fillStyle = '#6d492a';
+  ctx.strokeStyle = '#22140b';
+  ctx.lineWidth = 1.4;
+  ctx.fillRect(x - 3, y - 34, 6, 45);
+  ctx.strokeRect(x - 3, y - 34, 6, 45);
+  ctx.fillRect(x - 7, y - 28, 14, 16);
+  ctx.strokeRect(x - 7, y - 28, 14, 16);
+
+  // Wooden bucket helmet
+  ctx.fillStyle = '#7c838c';
+  ctx.fillRect(x - 5, y - 40, 10, 9);
+  ctx.strokeRect(x - 5, y - 40, 10, 9);
+  ctx.fillStyle = '#1f2329';
+  ctx.fillRect(x - 4, y - 36, 4, 2);
+
+  // Pivoted wooden practice sword arm
+  ctx.save();
+  ctx.translate(x - 7, y - 23);
+  ctx.rotate(-0.4 + armSwing);
+  ctx.fillStyle = '#c29b62';
+  ctx.strokeStyle = '#2b1b0d';
+  ctx.lineWidth = 1;
+  ctx.fillRect(-14, -2, 14, 3);
+  ctx.strokeRect(-14, -2, 14, 3);
+  ctx.restore();
+
+  if (hitIntensity > 0.05) {
+    ctx.globalAlpha = Math.min(1, hitIntensity);
+    ctx.strokeStyle = '#fff0a8';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x - 14, y - 26); ctx.lineTo(x - 6, y - 18);
+    ctx.moveTo(x - 6, y - 26); ctx.lineTo(x - 14, y - 18);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawRestBench(ctx, x, y, time, seed, gladX, gladY) {
+  ctx.save();
+  // Wooden bench/stool & water amphora
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.30)';
+  ctx.beginPath();
+  ctx.ellipse(x, y + 12, 14, 4.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#5c3c22';
+  ctx.strokeStyle = '#21140b';
+  ctx.lineWidth = 1.3;
+  ctx.fillRect(x - 9, y + 3, 3, 9);
+  ctx.fillRect(x + 5, y + 3, 3, 9);
+  ctx.fillStyle = '#7a5230';
+  ctx.fillRect(x - 11, y, 22, 4);
+  ctx.strokeRect(x - 11, y, 22, 4);
+
+  // Terracotta amphora jug sitting next to bench
+  ctx.fillStyle = '#a84b2c';
+  ctx.beginPath();
+  ctx.ellipse(x + 6, y - 5, 4, 5.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#d6744c';
+  ctx.fillRect(x + 4, y - 12, 4, 2.5);
+
+  // Floating translucent 'Z' & emerald-gold recovery sparkles above resting fighter
+  for (let i = 0; i < 2; i++) {
+    const phase = ((time * 0.65 + seed * 0.4 + i * 0.5) % 1);
+    const zx = gladX + 8 + phase * 8 + i * 4;
+    const zy = gladY - 40 - phase * 18;
+    ctx.globalAlpha = Math.sin(phase * Math.PI) * 0.85;
+    ctx.font = `bold ${i === 0 ? 10 : 8}px "Segoe UI", sans-serif`;
+    ctx.fillStyle = '#7ee29a';
+    ctx.fillText('Z', zx, zy);
+  }
+  for (let s = 0; s < 3; s++) {
+    const sp = ((time * 0.9 + seed + s * 0.33) % 1);
+    const sx = gladX - 10 + s * 10 + Math.sin(sp * 5) * 3;
+    const sy = gladY - 12 - sp * 28;
+    ctx.globalAlpha = Math.sin(sp * Math.PI) * 0.78;
+    ctx.fillStyle = s % 2 === 0 ? '#7ee29a' : '#f2c96d';
+    ctx.fillRect(Math.round(sx), Math.round(sy), 2.5, 2.5);
+  }
+  ctx.restore();
+}
+
+function drawSandSack(ctx, x, y, dirSign, bob, time, seed) {
+  ctx.save();
+  const sx = x - dirSign * 6;
+  const sy = y - 16 + bob;
+  ctx.translate(sx, sy);
+  ctx.rotate(-dirSign * 0.25);
+
+  // Burlap sand-sack over shoulder
+  ctx.fillStyle = '#b28f5c';
+  ctx.strokeStyle = '#3d2b18';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 6.5, 4.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#86673d';
+  ctx.beginPath();
+  ctx.ellipse(1, 1.5, 4.5, 2.2, 0, 0, Math.PI);
+  ctx.fill();
+
+  // Rope tie
+  ctx.fillStyle = '#dfc085';
+  ctx.fillRect(-1, -4.5, 2, 9);
+  ctx.restore();
+
+  // Occasional sweat droplets
+  const sweatPhase = ((time * 2.2 + seed) % 1);
+  if (sweatPhase < 0.7) {
+    ctx.save();
+    ctx.globalAlpha = 0.8 * (1 - sweatPhase / 0.7);
+    ctx.fillStyle = '#8fe3ff';
+    ctx.fillRect(Math.round(x + dirSign * (4 + sweatPhase * 7)), Math.round(y - 31 + sweatPhase * 6), 2, 2);
+    ctx.restore();
+  }
+}
+
 /**
  * Renders the full-screen 2.5D Ludus Courtyard backdrop with your living squad idling/training.
  * Returns hitboxes [{ id, x, y, r }] in canvas pixel coordinates so clicking a fighter selects/trains them.
  */
-export function renderLudusCourtyard(canvas, gladiators, selectedId, time = 0) {
+export function renderLudusCourtyard(canvas, gladiators, selectedId, time = 0, activities = {}) {
   if (!canvas) return [];
   const W = Math.max(720, canvas.clientWidth || 1200);
   const H = Math.max(360, canvas.clientHeight || 680);
@@ -1523,17 +2007,56 @@ export function renderLudusCourtyard(canvas, gladiators, selectedId, time = 0) {
   // Draw living gladiators spread across the sand pit
   const hitboxes = [];
   const alive = gladiators.filter((g) => g.alive);
-  alive.forEach((g, idx) => {
-    const span = pitRx * 1.25;
-    const baseX = alive.length === 1
+  const span = pitRx * 1.25;
+  const slots = alive.map((g, idx) => ({
+    g,
+    idx,
+    baseX: alive.length === 1
       ? pitCx
-      : (pitCx - span / 2) + (idx / Math.max(1, alive.length - 1)) * span;
-    const baseY = pitCy + (idx % 2 === 0 ? -pitRy * 0.12 : pitRy * 0.22);
+      : (pitCx - span / 2) + (idx / Math.max(1, alive.length - 1)) * span,
+    baseY: pitCy + (idx % 2 === 0 ? -pitRy * 0.12 : pitRy * 0.22),
+  }));
+
+  const explicitDrill = new Map();
+  slots.forEach(({ g }) => {
+    const act = activities && activities[g.id];
+    if (act && typeof act === 'object' && act.drillId) {
+      explicitDrill.set(g.id, act);
+    }
+  });
+
+  const sparringInfo = new Map();
+  const pairedIds = new Set();
+  for (const sA of slots) {
+    const act = explicitDrill.get(sA.g.id);
+    if (!act || act.drillId !== 'sparring' || pairedIds.has(sA.g.id)) continue;
+    const sB = slots.find((s) => s.g.id === act.partnerId);
+    const bAct = sB ? explicitDrill.get(sB.g.id) : null;
+    const bAvailable = sB && !pairedIds.has(sB.g.id)
+      && (!bAct || (bAct.drillId === 'sparring' && bAct.partnerId === sA.g.id));
+    if (bAvailable) {
+      const midX = (sA.baseX + sB.baseX) * 0.5;
+      const midY = (sA.baseY + sB.baseY) * 0.5;
+      pairedIds.add(sA.g.id);
+      pairedIds.add(sB.g.id);
+      sparringInfo.set(sA.g.id, { role: 'left', partnerId: sB.g.id, midX, midY, seed: sA.idx });
+      sparringInfo.set(sB.g.id, { role: 'right', partnerId: sA.g.id, midX, midY, seed: sA.idx });
+    } else {
+      sparringInfo.set(sA.g.id, { role: 'solo' });
+    }
+  }
+
+  const renderEntries = [];
+  slots.forEach(({ g, idx, baseX, baseY }) => {
+    const explicit = explicitDrill.get(g.id);
+    const spar = sparringInfo.get(g.id);
+    const activeDrill = explicit ? explicit.drillId : (spar && spar.role !== 'solo' ? 'sparring' : null);
+    const badgeDrillId = explicit ? explicit.drillId : null;
 
     const injured = g.injuries && g.injuries.length > 0;
     const rollCfg = g.armor?.armorClass === 'heavy' ? null : (FAST_ROLL_CONFIG[g.weapon?.archetype] || null);
     let gx = baseX;
-    const gy = baseY;
+    let gy = baseY;
     let facing = idx < alive.length / 2 ? 0 : Math.PI;
     let animState = 'idle';
     let walkPhase = 0;
@@ -1542,12 +2065,289 @@ export function renderLudusCourtyard(canvas, gladiators, selectedId, time = 0) {
     let strikeHand = idx % 2;
     let isGuarding = false;
     let shieldRaiseTimer = 0;
+    let shieldSlamTimer = 0;
+    let hitRecoilX = 0;
+    const hitRecoilY = 0;
+    const hurtTilt = 0;
     let rollTimer = 0;
     let rollMaxTimer = 0.42;
     let rollSpinDir = -1;
     let rollTrailColor = '#e6cfa3';
+    let drawGroundDecal = null;
+    let drawPropFront = null;
+    let carrySandSack = false;
 
-    if (!injured) {
+    if (activeDrill === 'strength') {
+      gx = baseX - 4;
+      facing = 0;
+      const c = (time + idx * 0.45) % 1.35;
+      if (c < 0.56) {
+        animState = 'strike';
+        animMaxTimer = 0.56;
+        animTimer = 0.56 - c;
+        strikeHand = 0;
+      } else {
+        animState = 'idle';
+      }
+      const hitIntensity = (c >= 0.25 && c <= 0.45) ? Math.sin(((c - 0.25) / 0.20) * Math.PI) : 0;
+      const shakeX = hitIntensity > 0 ? Math.sin(c * 95) * 2.5 * hitIntensity : 0;
+      drawPropFront = () => drawPalusPost(ctx, baseX + 26, baseY, shakeX, hitIntensity, time);
+    } else if (activeDrill === 'endurance') {
+      const ang = time * 2.5 + idx * 1.4;
+      gx = baseX + Math.cos(ang) * 34;
+      gy = baseY + Math.sin(ang) * 13;
+      facing = -Math.sin(ang) >= 0 ? 0 : Math.PI;
+      animState = 'move';
+      walkPhase = time * 14 + idx * 2;
+      carrySandSack = true;
+      drawGroundDecal = () => {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(72, 47, 22, 0.42)';
+        ctx.lineWidth = 4;
+        ctx.setLineDash([7, 5]);
+        ctx.beginPath();
+        ctx.ellipse(baseX, baseY + 11, 34, 13, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        [baseX - 36, baseX + 36].forEach((sx) => {
+          ctx.fillStyle = '#5c3c22';
+          ctx.fillRect(sx - 1.5, baseY - 2, 3, 13);
+          ctx.fillStyle = '#8b1f1f';
+          ctx.fillRect(sx - 2, baseY - 4, 4, 3);
+        });
+        ctx.restore();
+      };
+    } else if (activeDrill === 'weapon') {
+      gx = baseX - 2;
+      facing = 0;
+      const c = (time + idx * 0.6) % 1.9;
+      let hitIntensity = 0;
+      if (c < 0.36) {
+        animState = 'strike';
+        animMaxTimer = 0.36;
+        animTimer = 0.36 - c;
+        strikeHand = 0;
+        gx += 3;
+        if (c >= 0.14 && c <= 0.34) hitIntensity = Math.sin(((c - 0.14) / 0.20) * Math.PI);
+      } else if (c < 0.52) {
+        animState = 'move';
+        walkPhase = (c - 0.36) * 16;
+        gx += 2;
+      } else if (c < 0.88) {
+        animState = 'strike';
+        animMaxTimer = 0.36;
+        animTimer = 0.88 - c;
+        strikeHand = 1;
+        gx += 4;
+        if (c >= 0.66 && c <= 0.86) hitIntensity = Math.sin(((c - 0.66) / 0.20) * Math.PI);
+      } else if (c < 1.35) {
+        animState = 'block';
+        isGuarding = true;
+        shieldRaiseTimer = 0.2;
+        gx -= 2;
+      } else {
+        animState = 'idle';
+      }
+      const hitTilt = hitIntensity * 0.15;
+      drawPropFront = () => drawTargetDummy(ctx, baseX + 28, baseY, hitTilt, hitIntensity, time);
+    } else if (activeDrill === 'defense') {
+      gx = baseX - 6;
+      facing = 0;
+      animState = 'block';
+      isGuarding = true;
+      shieldRaiseTimer = 0.25;
+      const c = (time + idx * 0.5) % 1.54;
+      const swingPhase = -0.78 * Math.cos((c / 1.54) * Math.PI * 2);
+      const impactGlow = (c >= 0.64 && c <= 0.88) ? Math.sin(((c - 0.64) / 0.24) * Math.PI) : 0;
+      if (impactGlow > 0.05) {
+        shieldSlamTimer = 0.22 * impactGlow;
+        hitRecoilX = -3.5 * impactGlow;
+      }
+      drawPropFront = () => drawPendulumRam(ctx, baseX + 32, baseY, swingPhase, impactGlow);
+    } else if (activeDrill === 'agility') {
+      const c = (time + idx * 0.7) % 2.4;
+      if (c < 0.76) {
+        const p = c / 0.76;
+        gx = baseX - 24 + p * 48;
+        facing = 0;
+        animState = 'move';
+        walkPhase = c * 15;
+      } else if (c < 1.20) {
+        const p = (c - 0.76) / 0.44;
+        gx = baseX + 24 - p * 48;
+        facing = Math.PI;
+        animState = 'roll';
+        rollTimer = 0.44 - (c - 0.76);
+        rollMaxTimer = 0.44;
+        rollSpinDir = -1;
+        rollTrailColor = '#f2c96d';
+      } else if (c < 1.96) {
+        const p = (c - 1.20) / 0.76;
+        gx = baseX - 24 + p * 30;
+        facing = 0;
+        animState = 'move';
+        walkPhase = c * 16;
+      } else {
+        const p = (c - 1.96) / 0.44;
+        gx = baseX + 6 - p * 30;
+        facing = Math.PI;
+        animState = 'roll';
+        rollTimer = 0.44 - (c - 1.96);
+        rollMaxTimer = 0.44;
+        rollSpinDir = -1;
+        rollTrailColor = '#f2c96d';
+      }
+      drawGroundDecal = () => drawAgilityPendulum(ctx, baseX, baseY - 2, time, idx * 1.3);
+    } else if (activeDrill === 'tactics') {
+      facing = 0;
+      const c = (time + idx * 0.8) % 3.6;
+      if (c < 1.4) {
+        gx = baseX - 8;
+        animState = 'idle';
+      } else if (c < 2.3) {
+        const p = (c - 1.4) / 0.9;
+        gx = baseX - 8 + Math.sin(p * Math.PI) * 6;
+        animState = 'move';
+        walkPhase = (c - 1.4) * 9;
+      } else if (c < 2.9) {
+        gx = baseX - 8;
+        animState = 'block';
+        isGuarding = true;
+        shieldRaiseTimer = 0.2;
+      } else {
+        gx = baseX - 8;
+        animState = 'idle';
+      }
+      drawPropFront = () => drawTacticsBoard(ctx, baseX + 26, baseY, time, idx * 1.1);
+    } else if (activeDrill === 'sparring') {
+      if (spar && spar.role !== 'solo') {
+        const isLeft = spar.role === 'left';
+        const mx = spar.midX;
+        const my = spar.midY;
+        gy = my + (isLeft ? -1 : 1);
+        facing = isLeft ? 0 : Math.PI;
+        const c = (time + (spar.seed || 0) * 0.4) % 2.8;
+
+        if (c < 0.65) {
+          gx = mx + (isLeft ? -21 : 21);
+          if (isLeft) {
+            animState = 'strike';
+            animMaxTimer = 0.45;
+            animTimer = Math.max(0, 0.45 - c);
+          } else {
+            animState = 'block';
+            isGuarding = true;
+            shieldRaiseTimer = 0.25;
+            if (c >= 0.20 && c <= 0.44) {
+              const g = Math.sin(((c - 0.20) / 0.24) * Math.PI);
+              shieldSlamTimer = 0.18 * g;
+              hitRecoilX = 3 * g;
+            }
+          }
+        } else if (c < 1.25) {
+          const step = Math.sin(((c - 0.65) / 0.60) * Math.PI);
+          gx = mx + (isLeft ? -23 + step * 4 : 23 - step * 4);
+          animState = 'move';
+          walkPhase = (c - 0.65) * 14;
+        } else if (c < 1.90) {
+          const lc = c - 1.25;
+          gx = mx + (isLeft ? -21 : 21);
+          if (!isLeft) {
+            animState = 'strike';
+            animMaxTimer = 0.45;
+            animTimer = Math.max(0, 0.45 - lc);
+          } else {
+            animState = 'block';
+            isGuarding = true;
+            shieldRaiseTimer = 0.25;
+            if (lc >= 0.20 && lc <= 0.44) {
+              const g = Math.sin(((lc - 0.20) / 0.24) * Math.PI);
+              shieldSlamTimer = 0.18 * g;
+              hitRecoilX = -3 * g;
+            }
+          }
+        } else if (c < 2.35) {
+          const lc = c - 1.90;
+          gx = mx + (isLeft ? -19 : 19);
+          animState = 'strike';
+          animMaxTimer = 0.45;
+          animTimer = 0.45 - lc;
+        } else {
+          gx = mx + (isLeft ? -24 : 24);
+          animState = 'idle';
+        }
+
+        if (isLeft) {
+          drawGroundDecal = () => {
+            ctx.save();
+            ctx.strokeStyle = 'rgba(240, 142, 90, 0.28)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.ellipse(mx, my + 11, 38, 15, 0, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          };
+          const clash = (c >= 0.22 && c <= 0.44)
+            ? Math.sin(((c - 0.22) / 0.22) * Math.PI)
+            : (c >= 1.47 && c <= 1.69)
+              ? Math.sin(((c - 1.47) / 0.22) * Math.PI)
+              : (c >= 2.05 && c <= 2.28)
+                ? Math.sin(((c - 2.05) / 0.23) * Math.PI)
+                : 0;
+          if (clash > 0.05) {
+            drawPropFront = () => {
+              ctx.save();
+              ctx.globalAlpha = Math.min(1, clash);
+              ctx.strokeStyle = '#fff0a8';
+              ctx.lineWidth = 2.2;
+              const sx = mx;
+              const sy = my - 12;
+              ctx.beginPath();
+              ctx.moveTo(sx - 7 * clash, sy - 7 * clash); ctx.lineTo(sx + 7 * clash, sy + 7 * clash);
+              ctx.moveTo(sx + 7 * clash, sy - 7 * clash); ctx.lineTo(sx - 7 * clash, sy + 7 * clash);
+              ctx.stroke();
+              ctx.fillStyle = '#ffffff';
+              ctx.fillRect(sx - 2, sy - 2, 4, 4);
+              ctx.restore();
+            };
+          }
+        }
+      } else {
+        gx = baseX - 6;
+        facing = 0;
+        const c = (time + idx * 0.5) % 2.2;
+        let hitIntensity = 0;
+        let armSwing = 0;
+        if (c < 0.50) {
+          animState = 'strike';
+          animMaxTimer = 0.50;
+          animTimer = 0.50 - c;
+          if (c >= 0.18 && c <= 0.40) hitIntensity = Math.sin(((c - 0.18) / 0.22) * Math.PI);
+        } else if (c < 1.05) {
+          animState = 'move';
+          gx = baseX - 6 - Math.sin(((c - 0.50) / 0.55) * Math.PI) * 5;
+          walkPhase = c * 12;
+        } else if (c < 1.65) {
+          animState = 'block';
+          isGuarding = true;
+          shieldRaiseTimer = 0.22;
+          armSwing = -Math.sin(((c - 1.05) / 0.60) * Math.PI) * 0.9;
+          if (c >= 1.24 && c <= 1.46) {
+            const g = Math.sin(((c - 1.24) / 0.22) * Math.PI);
+            shieldSlamTimer = 0.18 * g;
+            hitIntensity = g * 0.8;
+          }
+        } else {
+          animState = 'idle';
+        }
+        drawPropFront = () => drawSparringDummy(ctx, baseX + 26, baseY, hitIntensity, armSwing);
+      }
+    } else if (activeDrill === 'rest') {
+      gx = baseX - 4;
+      facing = idx % 2 === 0 ? 0 : Math.PI;
+      animState = 'idle';
+      drawPropFront = () => drawRestBench(ctx, baseX + 22, baseY + 2, time, idx * 0.9, gx, gy);
+    } else if (!injured) {
       const cycle = (time + idx * 2.1) % 7.0;
       const patrolDist = 24;
       if (cycle < 2.2) {
@@ -1591,25 +2391,10 @@ export function renderLudusCourtyard(canvas, gladiators, selectedId, time = 0) {
           animState = 'idle';
         }
       }
-
-      if (animState === 'move' || animState === 'roll') {
-        const dirSign = facing === 0 ? 1 : -1;
-        const dustPhaseBase = animState === 'roll' ? ((0.42 - rollTimer) * 26) : (walkPhase * 1.6);
-        for (let m = 0; m < 2; m++) {
-          const dustPhase = (dustPhaseBase + m * 1.5) % 2.5;
-          if (dustPhase < 1.3) {
-            const dx = Math.round(gx - dirSign * (8 + dustPhase * 9));
-            const dy = Math.round(gy + 11 - dustPhase * 4 + (m ? -1 : 1));
-            const sz = m === 0 ? 3 : 2;
-            ctx.save();
-            ctx.globalAlpha = Math.max(0, 0.42 * (1 - dustPhase / 1.3));
-            ctx.fillStyle = m === 0 ? '#dfc592' : '#c6a268';
-            ctx.fillRect(dx, dy, sz, sz);
-            ctx.restore();
-          }
-        }
-      }
     }
+
+    const dustDirSign = facing === 0 ? 1 : -1;
+    const hasDust = animState === 'move' || animState === 'roll';
 
     const fakeUnit = {
       id: g.id,
@@ -1630,7 +2415,11 @@ export function renderLudusCourtyard(canvas, gladiators, selectedId, time = 0) {
       walkPhase,
       flashTimer: 0,
       shieldRaiseTimer,
+      shieldSlamTimer,
       isGuarding,
+      hitRecoilX,
+      hitRecoilY,
+      hurtTilt,
       rollTimer,
       rollMaxTimer,
       rollSpinDir,
@@ -1639,9 +2428,61 @@ export function renderLudusCourtyard(canvas, gladiators, selectedId, time = 0) {
       order: null,
       _rig: courtyardRigCache.get(g.id) || null,
     };
+
+    renderEntries.push({
+      sortY: gy,
+      gx,
+      gy,
+      g,
+      fakeUnit,
+      badgeDrillId,
+      drawGroundDecal,
+      drawPropFront,
+      carrySandSack,
+      dustDirSign,
+      hasDust,
+      idx,
+    });
+    hitboxes.push({ id: g.id, x: gx, y: gy, r: 34 });
+  });
+
+  // 1) Draw ground tracks & decals beneath fighters
+  renderEntries.forEach((e) => {
+    if (e.drawGroundDecal) e.drawGroundDecal();
+  });
+
+  // 2) Depth-sort gladiators & props cleanly by Y
+  renderEntries.sort((a, b) => a.sortY - b.sortY);
+  renderEntries.forEach((e) => {
+    const { fakeUnit, g, gx, gy, hasDust, dustDirSign, carrySandSack, drawPropFront, badgeDrillId, idx } = e;
+    if (hasDust) {
+      const dustPhaseBase = fakeUnit.animState === 'roll'
+        ? ((fakeUnit.rollMaxTimer - fakeUnit.rollTimer) * 26)
+        : (fakeUnit.walkPhase * 1.6);
+      for (let m = 0; m < 2; m++) {
+        const dustPhase = (dustPhaseBase + m * 1.5) % 2.5;
+        if (dustPhase < 1.3) {
+          const dx = Math.round(gx - dustDirSign * (8 + dustPhase * 9));
+          const dy = Math.round(gy + 11 - dustPhase * 4 + (m ? -1 : 1));
+          const sz = m === 0 ? 3 : 2;
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, 0.42 * (1 - dustPhase / 1.3));
+          ctx.fillStyle = m === 0 ? '#dfc592' : '#c6a268';
+          ctx.fillRect(dx, dy, sz, sz);
+          ctx.restore();
+        }
+      }
+    }
+
     drawGladiator25D(ctx, fakeUnit, { isSelected: g.id === selectedId, time });
     if (fakeUnit._rig) courtyardRigCache.set(g.id, fakeUnit._rig);
-    hitboxes.push({ id: g.id, x: gx, y: gy, r: 34 });
+
+    if (carrySandSack) {
+      const bob = Math.abs(Math.sin(fakeUnit.walkPhase)) * -1.8;
+      drawSandSack(ctx, gx, gy, dustDirSign, bob, time, idx * 0.7);
+    }
+    if (drawPropFront) drawPropFront();
+    if (badgeDrillId) drawCourtyardDrillBadge(ctx, gx, gy, badgeDrillId);
   });
 
   return hitboxes;

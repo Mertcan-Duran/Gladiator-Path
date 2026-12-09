@@ -175,7 +175,7 @@ export function renderLudusView(root, state, actions) {
       audio.playClick();
       selectedGladiatorId = target.id;
       restGladiator(target);
-      state.trainedThisStop[target.id] = true;
+      state.trainedThisStop[target.id] = { drillId: 'rest' };
       actions.toast(t('restToast', { name: target.name }));
       actions.saveAndRefresh();
       renderLudusView(root, state, actions);
@@ -204,7 +204,7 @@ export function renderLudusView(root, state, actions) {
   let hitboxes = [];
   const tick = (ms) => {
     if (!document.body.contains(canvas)) return;
-    hitboxes = renderLudusCourtyard(canvas, state.gladiators, selectedGladiatorId, ms / 1000);
+    hitboxes = renderLudusCourtyard(canvas, state.gladiators, selectedGladiatorId, ms / 1000, state.trainedThisStop);
     animHandle = requestAnimationFrame(tick);
   };
   animHandle = requestAnimationFrame(tick);
@@ -784,7 +784,7 @@ function openQuickTrainModal(g, alive, state, actions, root) {
       if (state.trainedThisStop[g.id]) return;
       audio.playClick();
       restGladiator(g);
-      state.trainedThisStop[g.id] = true;
+      state.trainedThisStop[g.id] = { drillId: 'rest' };
       actions.toast(t('restToast', { name: g.name }));
       actions.saveAndRefresh();
       actions.closeModal();
@@ -799,7 +799,7 @@ function openQuickTrainModal(g, alive, state, actions, root) {
         const partner = alive.find((x) => x.id === partnerId) || null;
         const res = applyTraining(g, btn.dataset.drill, partner);
         if (res.ok) {
-          state.trainedThisStop[g.id] = true;
+          state.trainedThisStop[g.id] = { drillId: btn.dataset.drill, partnerId: partner?.id || null };
           actions.toast(res.message);
           actions.saveAndRefresh();
           actions.closeModal();
