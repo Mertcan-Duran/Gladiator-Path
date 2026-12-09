@@ -143,7 +143,22 @@ function computeTargetPose(u, def, archKey, time, strikeProgress, seed) {
     pose.frontLegRot += -lungeFwd * 0.14;
     pose.backLegRot += lungeFwd * 0.18;
 
-    if (archKey === 'heavy_axe') {
+    if (u.tempWeapon?.kind === 'crowd_chair' || u.tempWeapon?.kind === 'crowd_club') {
+      pose.torsoRot += lerpKeyframes(p, [[0, 0], [0.28, -0.16], [0.55, 0.24], [0.80, 0.14], [1, 0]]);
+      pose.torsoY += lerpKeyframes(p, [[0, 0], [0.28, -2.5], [0.55, 2.5], [1, 0]]);
+      pose.headRot += lerpKeyframes(p, [[0, 0], [0.28, -0.08], [0.55, 0.10], [1, 0]]);
+      pose.weaponRot += lerpKeyframes(p, [[0, 0], [0.28, -1.05], [0.52, 0.92], [0.78, 0.96], [1, 0]]);
+      pose.weaponX += lerpKeyframes(p, [[0, 0], [0.28, -4], [0.52, 9], [1, 0]]);
+      pose.weaponY += lerpKeyframes(p, [[0, 0], [0.28, -9], [0.52, 5], [1, 0]]);
+      pose.clothRot += 0.22 * lungeFwd;
+    } else if (u.disarmedWeapon && !u.tempWeapon) {
+      pose.torsoRot += lerpKeyframes(p, [[0, 0], [0.2, -0.08], [0.48, 0.22], [1, 0]]);
+      pose.headRot += lerpKeyframes(p, [[0, 0], [0.48, 0.08], [1, 0]]);
+      pose.weaponX += lerpKeyframes(p, [[0, 0], [0.2, -3], [0.48, 15], [1, 0]]);
+      pose.weaponY += lerpKeyframes(p, [[0, 0], [0.48, -6], [1, 0]]);
+      pose.weaponRot += lerpKeyframes(p, [[0, 0], [0.48, 0.35], [1, 0]]);
+      pose.clothRot += 0.16 * lungeFwd;
+    } else if (archKey === 'heavy_axe') {
       pose.torsoRot += lerpKeyframes(p, [[0, 0], [0.28, -0.14], [0.55, 0.22], [0.78, 0.16], [1, 0]]);
       pose.torsoY += lerpKeyframes(p, [[0, 0], [0.28, -2.5], [0.55, 2.5], [1, 0]]);
       pose.headRot += lerpKeyframes(p, [[0, 0], [0.28, -0.08], [0.55, 0.10], [1, 0]]);
@@ -191,7 +206,7 @@ function computeTargetPose(u, def, archKey, time, strikeProgress, seed) {
       pose.clothRot += lungeFwd * 0.20;
     }
   } else if (isDefending) {
-    pose.shieldOnTop = true;
+    pose.shieldOnTop = !(u.shieldLost && def.hasShield);
     pose.torsoY += 2.6;
     pose.frontLegX += 1.5;
     pose.backLegX -= 1.5;
@@ -246,7 +261,7 @@ function computeTargetPose(u, def, archKey, time, strikeProgress, seed) {
     pose.torsoY = -Math.abs(s) * 1.5 + breath * 0.5;
     pose.headRot = -0.05 + glance * 0.4;
 
-    if (u.isGuarding && def.hasShield) {
+    if (u.isGuarding && def.hasShield && !u.shieldLost) {
       pose.shieldOnTop = true;
       pose.offhandX = -7;
       pose.offhandY = -6;
@@ -312,6 +327,70 @@ function drawBoneCell(ctx, img, cellW, cellH, cellIdx, pivotX, pivotY, dx, dy, r
     cellIdx * cellW, 0, cellW, cellH,
     -pivotX, -pivotY, 96, 96
   );
+  ctx.restore();
+}
+
+function drawImprovisedWeaponBone(ctx, kind, x, y, rot) {
+  ctx.save();
+  ctx.translate(x, y);
+  if (Math.abs(rot) > 0.002) ctx.rotate(rot);
+  if (kind === 'crowd_chair') {
+    ctx.fillStyle = '#8b5a2b';
+    ctx.strokeStyle = '#24140a';
+    ctx.lineWidth = 2;
+    ctx.fillRect(-2, -28, 4, 24);
+    ctx.strokeRect(-2, -28, 4, 24);
+    ctx.fillRect(14, -22, 4, 18);
+    ctx.strokeRect(14, -22, 4, 18);
+    ctx.fillStyle = '#a8703b';
+    ctx.fillRect(-2, -28, 19, 4);
+    ctx.strokeRect(-2, -28, 19, 4);
+    ctx.fillRect(-2, -8, 22, 5);
+    ctx.strokeRect(-2, -8, 22, 5);
+    ctx.fillStyle = '#734820';
+    ctx.fillRect(16, -8, 4, 15);
+    ctx.strokeRect(16, -8, 4, 15);
+    ctx.fillRect(-1, -8, 4, 14);
+    ctx.strokeRect(-1, -8, 4, 14);
+  } else if (kind === 'crowd_club') {
+    ctx.fillStyle = '#6b4728';
+    ctx.strokeStyle = '#211309';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-2, 4);
+    ctx.lineTo(18, -22);
+    ctx.lineTo(24, -17);
+    ctx.lineTo(4, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#9aa3b2';
+    ctx.fillRect(14, -18, 3, 3);
+    ctx.fillRect(18, -14, 3, 3);
+  } else if (kind === 'crowd_sword') {
+    ctx.fillStyle = '#dfe6ee';
+    ctx.strokeStyle = '#2b323b';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(2, -2);
+    ctx.lineTo(22, -22);
+    ctx.lineTo(26, -24);
+    ctx.lineTo(24, -18);
+    ctx.lineTo(6, 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#d4a64a';
+    ctx.fillRect(0, -4, 6, 6);
+  } else {
+    ctx.fillStyle = '#d49d72';
+    ctx.strokeStyle = '#29170d';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(4, -2, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
   ctx.restore();
 }
 
@@ -393,16 +472,30 @@ export function drawSkeletalGladiator(ctx, u, g, opts = {}) {
   const hLocalX = def.neck[0] - def.pelvisX;
   const hLocalY = def.neck[1] - def.hipY;
 
-  if (p.shieldOnTop) {
-    drawBoneCell(ctx, img, cw, ch, CELL_WEAPON, def.weaponPivot[0], def.weaponPivot[1], wLocalX + p.weaponX, wLocalY + p.weaponY, p.weaponRot);
+  const hideMainWeapon = Boolean(u.disarmedWeapon || u.tempWeapon);
+  const hideOffhand = Boolean(u.shieldLost && def.hasShield);
+  const heldWeaponKind = u.tempWeapon ? u.tempWeapon.kind : 'unarmed';
+
+  if (p.shieldOnTop && !hideOffhand) {
+    if (hideMainWeapon) {
+      drawImprovisedWeaponBone(ctx, heldWeaponKind, wLocalX + p.weaponX, wLocalY + p.weaponY, p.weaponRot);
+    } else {
+      drawBoneCell(ctx, img, cw, ch, CELL_WEAPON, def.weaponPivot[0], def.weaponPivot[1], wLocalX + p.weaponX, wLocalY + p.weaponY, p.weaponRot);
+    }
     drawBoneCell(ctx, img, cw, ch, CELL_TORSO, def.pelvisX, def.hipY, 0, 0, 0);
     drawBoneCell(ctx, img, cw, ch, CELL_HEAD, def.neck[0], def.neck[1], hLocalX, hLocalY, p.headRot);
     drawBoneCell(ctx, img, cw, ch, CELL_OFFHAND, def.offhandPivot[0], def.offhandPivot[1], oLocalX + p.offhandX, oLocalY + p.offhandY, p.offhandRot);
   } else {
-    drawBoneCell(ctx, img, cw, ch, CELL_OFFHAND, def.offhandPivot[0], def.offhandPivot[1], oLocalX + p.offhandX, oLocalY + p.offhandY, p.offhandRot);
+    if (!hideOffhand) {
+      drawBoneCell(ctx, img, cw, ch, CELL_OFFHAND, def.offhandPivot[0], def.offhandPivot[1], oLocalX + p.offhandX, oLocalY + p.offhandY, p.offhandRot);
+    }
     drawBoneCell(ctx, img, cw, ch, CELL_TORSO, def.pelvisX, def.hipY, 0, 0, 0);
     drawBoneCell(ctx, img, cw, ch, CELL_HEAD, def.neck[0], def.neck[1], hLocalX, hLocalY, p.headRot);
-    drawBoneCell(ctx, img, cw, ch, CELL_WEAPON, def.weaponPivot[0], def.weaponPivot[1], wLocalX + p.weaponX, wLocalY + p.weaponY, p.weaponRot);
+    if (hideMainWeapon) {
+      drawImprovisedWeaponBone(ctx, heldWeaponKind, wLocalX + p.weaponX, wLocalY + p.weaponY, p.weaponRot);
+    } else {
+      drawBoneCell(ctx, img, cw, ch, CELL_WEAPON, def.weaponPivot[0], def.weaponPivot[1], wLocalX + p.weaponX, wLocalY + p.weaponY, p.weaponRot);
+    }
   }
 
   // Crisp peak-strike motion glint along weapon swing
@@ -432,7 +525,7 @@ export function drawSkeletalGladiator(ctx, u, g, opts = {}) {
   ctx.filter = 'none';
 
   // Active shield slam / block impact gleam
-  if ((u.shieldSlamTimer || 0) > 0 || u.animState === 'block' || (u.animState === 'move' && u.isGuarding)) {
+  if (!hideOffhand && ((u.shieldSlamTimer || 0) > 0 || u.animState === 'block' || (u.animState === 'move' && u.isGuarding))) {
     ctx.strokeStyle = (u.shieldSlamTimer || 0) > 0 ? '#fff2a6' : '#cfe6ff';
     ctx.lineWidth = (u.shieldSlamTimer || 0) > 0 ? 3.5 : 2.2;
     ctx.beginPath();

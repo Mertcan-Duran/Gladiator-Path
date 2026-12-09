@@ -489,6 +489,58 @@ class SoundEngine {
     }
   }
 
+  playDisarm(kind = 'weapon') {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    if (kind === 'shield') {
+      [0, 0.1].forEach((offset, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(idx === 0 ? 380 : 260, now + offset);
+        osc.frequency.exponentialRampToValueAtTime(130, now + offset + 0.13);
+        gain.gain.setValueAtTime(idx === 0 ? 0.11 : 0.06, now + offset);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.14);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(now + offset);
+        osc.stop(now + offset + 0.15);
+      });
+      this._noiseBurst(0.11, 720, 0.08);
+    } else {
+      [0, 0.09].forEach((offset, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(idx === 0 ? 1180 : 880, now + offset);
+        osc.frequency.exponentialRampToValueAtTime(540, now + offset + 0.12);
+        gain.gain.setValueAtTime(idx === 0 ? 0.095 : 0.055, now + offset);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.13);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(now + offset);
+        osc.stop(now + offset + 0.14);
+      });
+      this._noiseBurst(0.09, 1450, 0.065);
+    }
+  }
+
+  playWoodSmash() {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(150, now);
+    osc.frequency.exponentialRampToValueAtTime(52, now + 0.14);
+    gain.gain.setValueAtTime(0.14, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.16);
+    this._noiseBurst(0.13, 2100, 0.12);
+  }
+
   playPickup(kind = 'wine') {
     const ctx = this.ensureCtx();
     if (!ctx) return;
@@ -497,13 +549,28 @@ class SoundEngine {
       this._noiseBurst(0.08, 950, 0.05);
       return;
     }
-    const notes = kind === 'coin_pouch'
-      ? [987.77, 1318.51]
-      : kind === 'fury_oil'
-        ? [329.63, 493.88, 659.25]
-        : kind === 'aegis_charm'
-          ? [440, 659.25]
-          : [392, 523.25];
+    if (kind === 'crowd_chair' || kind === 'crowd_club') {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(185, now);
+      osc.frequency.exponentialRampToValueAtTime(95, now + 0.10);
+      gain.gain.setValueAtTime(0.10, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.12);
+      return;
+    }
+    const notes = (kind === 'crowd_sword' || kind === 'dropped_weapon')
+      ? [680, 1040]
+      : kind === 'dropped_shield'
+        ? [340, 510]
+        : kind === 'fury_oil'
+          ? [329.63, 493.88, 659.25]
+          : kind === 'aegis_charm'
+            ? [440, 659.25]
+            : [392, 523.25];
     notes.forEach((freq, idx) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();

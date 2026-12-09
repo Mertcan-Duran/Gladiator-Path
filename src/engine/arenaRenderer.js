@@ -993,7 +993,8 @@ function drawCrowdDrop(ctx, drop, isHovered, time) {
   const p = Math.min(1, Math.max(0, drop.flight));
   const gx = inFlight ? (drop.startX + (drop.x - drop.startX) * p) : drop.x;
   const gy = inFlight ? (drop.startY + (drop.y - drop.startY) * p) : drop.y;
-  const zLift = inFlight ? Math.sin(p * Math.PI) * 76 : (Math.sin(drop.bobPhase) * 2.2);
+  const arcH = drop.arcHeight || 76;
+  const zLift = inFlight ? Math.sin(p * Math.PI) * arcH : (Math.sin(drop.bobPhase) * 2.2);
 
   ctx.save();
   // Ground shadow
@@ -1007,11 +1008,19 @@ function drawCrowdDrop(ctx, drop, isHovered, time) {
     const pulse = 0.5 + 0.5 * Math.sin(time * 6 + drop.bobPhase);
     const ringCol = drop.kind === 'wine'
       ? `rgba(110, 230, 132, ${0.45 + pulse * 0.4})`
-      : drop.kind === 'coin_pouch'
-        ? `rgba(242, 201, 109, ${0.5 + pulse * 0.45})`
-        : drop.kind === 'fury_oil'
-          ? `rgba(255, 136, 77, ${0.5 + pulse * 0.45})`
-          : `rgba(133, 214, 255, ${0.5 + pulse * 0.45})`;
+      : drop.kind === 'crowd_chair'
+        ? `rgba(235, 175, 92, ${0.5 + pulse * 0.45})`
+        : drop.kind === 'crowd_club'
+          ? `rgba(210, 165, 102, ${0.5 + pulse * 0.45})`
+          : drop.kind === 'crowd_sword'
+            ? `rgba(225, 232, 242, ${0.5 + pulse * 0.45})`
+            : drop.kind === 'dropped_weapon'
+              ? `rgba(255, 178, 86, ${0.55 + pulse * 0.42})`
+              : drop.kind === 'dropped_shield'
+                ? `rgba(122, 206, 255, ${0.55 + pulse * 0.42})`
+                : drop.kind === 'fury_oil'
+                  ? `rgba(255, 136, 77, ${0.5 + pulse * 0.45})`
+                  : `rgba(133, 214, 255, ${0.5 + pulse * 0.45})`;
     ctx.strokeStyle = isHovered ? '#ffffff' : ringCol;
     ctx.lineWidth = isHovered ? 2.4 : 1.6;
     ctx.beginPath();
@@ -1022,8 +1031,107 @@ function drawCrowdDrop(ctx, drop, isHovered, time) {
   const ix = Math.round(gx);
   const iy = Math.round(gy - zLift);
   ctx.translate(ix, iy);
+  if (inFlight) ctx.rotate(p * Math.PI * 3.5);
 
-  if (drop.kind === 'wine') {
+  if (drop.kind === 'crowd_chair') {
+    // Roman wooden chair with backrest & seat
+    ctx.fillStyle = '#8b5a2b';
+    ctx.strokeStyle = '#24140a';
+    ctx.lineWidth = 1.4;
+    ctx.fillRect(-5, -9, 2.5, 11);
+    ctx.strokeRect(-5, -9, 2.5, 11);
+    ctx.fillRect(3, -5, 2.5, 7);
+    ctx.strokeRect(3, -5, 2.5, 7);
+    ctx.fillStyle = '#a8703b';
+    ctx.fillRect(-6, -1, 12, 3);
+    ctx.strokeRect(-6, -1, 12, 3);
+    ctx.fillRect(-5, -9, 10, 2.5);
+    ctx.strokeRect(-5, -9, 10, 2.5);
+    ctx.fillStyle = '#6e451e';
+    ctx.fillRect(-5, 2, 2.5, 6);
+    ctx.fillRect(3, 2, 2.5, 6);
+  } else if (drop.kind === 'crowd_club') {
+    // Heavy gnarled oak club with iron rivets
+    ctx.save();
+    ctx.rotate(-0.45);
+    ctx.fillStyle = '#6b4728';
+    ctx.strokeStyle = '#211309';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(-2, 7);
+    ctx.lineTo(-4, -6);
+    ctx.lineTo(4, -6);
+    ctx.lineTo(2, 7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#9aa3b2';
+    ctx.fillRect(-2, -4, 2, 2);
+    ctx.fillRect(1, -2, 2, 2);
+    ctx.restore();
+  } else if (drop.kind === 'crowd_sword') {
+    // Gleaming crowd gladius & bronze crossguard
+    ctx.save();
+    ctx.rotate(0.55);
+    ctx.fillStyle = '#dfe6ee';
+    ctx.strokeStyle = '#252c36';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(-1.5, 3);
+    ctx.lineTo(-1.5, -10);
+    ctx.lineTo(0, -13);
+    ctx.lineTo(1.5, -10);
+    ctx.lineTo(1.5, 3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#d4a64a';
+    ctx.fillRect(-4, 2, 8, 2.4);
+    ctx.fillRect(-1.2, 4.4, 2.4, 3);
+    ctx.restore();
+  } else if (drop.kind === 'dropped_weapon') {
+    ctx.save();
+    ctx.rotate(0.7);
+    const arch = drop.archetype || 'gladius';
+    if (arch === 'heavy_axe') {
+      ctx.fillStyle = '#5c3c22';
+      ctx.fillRect(-1.5, -9, 3, 17);
+      ctx.fillStyle = '#b9c2cc';
+      ctx.fillRect(0, -9, 7, 6);
+    } else if (arch === 'spear' || arch === 'trident_net') {
+      ctx.fillStyle = '#6b4728';
+      ctx.fillRect(-1.2, -10, 2.4, 19);
+      ctx.fillStyle = arch === 'trident_net' ? '#9be8ff' : '#dfe6ee';
+      ctx.fillRect(-3, -13, 6, 4);
+    } else {
+      ctx.fillStyle = '#dce3ec';
+      ctx.fillRect(-1.6, -10, 3.2, 13);
+      ctx.fillStyle = '#b88d3a';
+      ctx.fillRect(-3.5, 2, 7, 2.2);
+    }
+    ctx.restore();
+  } else if (drop.kind === 'dropped_shield') {
+    ctx.save();
+    if (drop.shieldStyle === 'round') {
+      ctx.fillStyle = '#96763b';
+      ctx.strokeStyle = '#d8a74a';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 7, 5, 0.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = '#7d201c';
+      ctx.strokeStyle = '#d8a74a';
+      ctx.lineWidth = 1.8;
+      ctx.rotate(0.28);
+      ctx.fillRect(-7, -5, 14, 10);
+      ctx.strokeRect(-7, -5, 14, 10);
+      ctx.fillStyle = '#d8a74a';
+      ctx.fillRect(-2, -2, 4, 4);
+    }
+    ctx.restore();
+  } else if (drop.kind === 'wine') {
     // Crimson-terracotta amphora with golden handles
     ctx.strokeStyle = '#d8a74a';
     ctx.lineWidth = 1.6;
@@ -1043,21 +1151,6 @@ function drawCrowdDrop(ctx, drop, isHovered, time) {
     ctx.fillStyle = '#6ee684';
     ctx.fillRect(-1, -2, 2, 4);
     ctx.fillRect(-2, -1, 4, 2);
-  } else if (drop.kind === 'coin_pouch') {
-    // Drawstring leather pouch + gleaming gold coins
-    ctx.fillStyle = '#6b4728';
-    ctx.strokeStyle = '#24160b';
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.ellipse(0, 1, 6.5, 5.8, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#c49a45';
-    ctx.fillRect(-3, -6, 6, 2.5);
-    ctx.fillStyle = '#ffd55e';
-    ctx.fillRect(-4, -3, 3, 3);
-    ctx.fillRect(0, -4, 3, 3);
-    ctx.fillRect(2, -1, 3, 3);
   } else if (drop.kind === 'fury_oil') {
     // Glowing amber-red glass fury phial
     ctx.fillStyle = 'rgba(255, 110, 40, 0.35)';
@@ -1366,7 +1459,7 @@ function drawStandingBody(ctx, u, g, scale, isSelected, isHovered, isTargeted, t
   }
 
   // Murmillo Shield Wall tactical barrier arc when Defending or Holding
-  if (g.weapon.archetype === 'gladius' && (u.order?.command === 'hold' || u.order?.command === 'defend')) {
+  if (!u.shieldLost && g.weapon.archetype === 'gladius' && (u.order?.command === 'hold' || u.order?.command === 'defend')) {
     ctx.save();
     ctx.strokeStyle = 'rgba(242, 201, 109, 0.58)';
     ctx.lineWidth = 3;
@@ -1586,7 +1679,12 @@ function drawStandingBody(ctx, u, g, scale, isSelected, isHovered, isTargeted, t
   ctx.font = 'bold 10px "Segoe UI", sans-serif';
   ctx.textAlign = 'center';
   ctx.fillStyle = u.team === 'player' ? '#f5e8cc' : '#f2b8b3';
-  ctx.fillText(g.name, x, barY - 4);
+  const weaponTag = u.tempWeapon
+    ? (u.tempWeapon.kind === 'crowd_chair' ? ' 🪑' : u.tempWeapon.kind === 'crowd_club' ? ' 🪵' : ' ⚔️')
+    : u.disarmedWeapon
+      ? ' 👊'
+      : '';
+  ctx.fillText(`${g.name}${weaponTag}`, x, barY - 4);
   if (u.order) {
     ctx.font = 'bold 9px Consolas, monospace';
     ctx.fillStyle = u.order.defying ? '#ff6961' : '#f2c96d';

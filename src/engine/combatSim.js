@@ -54,6 +54,46 @@ export const FAST_ROLL_CONFIG = {
   },
 };
 
+export const CROWD_WEAPON_SPECS = {
+  crowd_chair: {
+    kind: 'crowd_chair',
+    damage: 26,
+    speed: 0.92,
+    range: 48,
+    critBonus: 14,
+    staggerDur: 0.75,
+    knockback: 22,
+    uses: 2,
+    staminaCost: 11,
+    isWood: true,
+  },
+  crowd_club: {
+    kind: 'crowd_club',
+    damage: 16,
+    speed: 1.08,
+    range: 46,
+    critBonus: 8,
+    staggerChance: 0.42,
+    staggerDur: 0.5,
+    knockback: 12,
+    uses: 5,
+    staminaCost: 9,
+    isWood: true,
+  },
+  crowd_sword: {
+    kind: 'crowd_sword',
+    damage: 20,
+    speed: 1.24,
+    range: 52,
+    critBonus: 14,
+    staggerChance: 0,
+    knockback: 8,
+    uses: 6,
+    staminaCost: 9,
+    isWood: false,
+  },
+};
+
 export class CombatSimulation {
   constructor({ playerTeam, enemyTeam, school, ruleId = 'emperor_games', isBoss = false, isFinalBoss = false, contract = null }) {
     this.school = school;
@@ -70,7 +110,7 @@ export class CombatSimulation {
     this.arenaProps = [];
     this.chainMode = null;
     this.crowdDrops = [];
-    this.crowdDropTimer = 6.5;
+    this.crowdDropTimer = 4.5;
     this.crowdDropThresholds = [62, 76, 90];
     this.crowdDropTriggered = new Set();
     this.arenaTraps = [];
@@ -222,6 +262,10 @@ export class CombatSimulation {
       pounceCooldown: g.beastType === 'arena_lion' ? 2.2 : 999,
       trapImmuneTimer: 0,
       burnFloatCooldown: 0,
+      disarmedWeapon: false,
+      shieldLost: false,
+      tempWeapon: null,
+      disarmImmuneTimer: 0,
       damageDealt: 0,
       killsThisMatch: 0,
     };
@@ -672,12 +716,154 @@ export class CombatSimulation {
     });
   }
 
+  _unitHasShield(u) {
+    if (!u || u.source.isBeast || u.shieldLost) return false;
+    const arch = u.source.weapon?.archetype;
+    return arch === 'gladius' || arch === 'spear' || Boolean(u.source.isBoss);
+  }
+
+  _getActiveWeaponProfile(u) {
+    const w = u.source.weapon;
+    if (u.tempWeapon) {
+      return {
+        archetype: u.tempWeapon.kind,
+        damage: u.tempWeapon.damage,
+        speed: u.tempWeapon.speed,
+        range: u.tempWeapon.range,
+        staminaCost: u.tempWeapon.staminaCost,
+        critBonus: u.tempWeapon.critBonus,
+        special: null,
+        isTemp: true,
+        isUnarmed: false,
+        isMain: false,
+        temp: u.tempWeapon,
+      };
+    }
+    if (u.disarmedWeapon) {
+      return {
+        archetype: 'unarmed',
+        damage: Math.max(4, Math.round(u.derived.damage * 0.44)),
+        speed: 1.32,
+        range: 30,
+        staminaCost: 6,
+        critBonus: 4,
+        special: null,
+        isTemp: false,
+        isUnarmed: true,
+        isMain: false,
+      };
+    }
+    return {
+      archetype: w.archetype,
+      damage: u.derived.damage,
+      speed: u.derived.attackSpeed,
+      range: w.range,
+      staminaCost: w.staminaCost,
+      critBonus: u.derived.critChance,
+      special: w.special,
+      isTemp: false,
+      isUnarmed: false,
+      isMain: true,
+    };
+  }
+
+  _spawnWoodSplinters(x, y, count = 8) {
+    const tones = ['#c89254', '#9e6830', '#dfc085'];
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 45 + Math.random() * 95;
+      const timer = 0.4 + Math.random() * 0.25;
+      this.particles.push({
+        x,
+        y: y - 10,
+        px: x,
+        py: y - 10,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd * 0.6 - (35 + Math.random() * 45),
+        color: tones[i % tones.length],
+        size: 3 + Math.random() * 2,
+        timer,
+        maxTimer: timer,
+      });
+    }
+  }
+
+  _knockWeaponLoose(victim, dirAngle = 0) {
+    if (!victim || victim.source.isBeast || victim.state !== 'alive' || victim.disarmImmuneTimer > 0) return;
+    if (victim.tempWeapon) {
+      const wasChair = victim.tempWeapon.kind === 'crowd_chair';
+      victim.tempWeapon = null;
+      this._spawnWoodSplinters(victim.x, victim.y, wasChair ? 9 : 5);
+      this.floatingNumbers.push({ x: victim.x, y: victim.y - 46, text: t('floatWeaponBroke'), color: '#ffbb66', vy: -30, timer: 0.9, maxTimer: 0.9 });
+      return;
+    }
+    if (victim.disarmedWeapon) return;
+    victim.disarmedWeapon = true;
+    victim.disarmImmuneTimer = 4.5;
+    const scatterAng = dirAngle + (Math.random() - 0.5) * 1.4;
+    const dist = 45 + Math.random() * 30;
+    const dest = this._clampInsideArena(victim.x + Math.cos(scatterAng) * dist, victim.y + Math.sin(scatterAng) * dist);
+    this.crowdDrops.push({
+      id: `loose_w_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      kind: 'dropped_weapon',
+      archetype: victim.source.weapon.archetype,
+      ownerId: victim.id,
+      isLooseGear: true,
+      x: dest.x,
+      y: dest.y,
+      startX: victim.x,
+      startY: victim.y - 12,
+      arcHeight: 36,
+      flight: 0,
+      life: 35,
+      bobPhase: Math.random() * 6,
+      collected: false,
+    });
+    audio.playDisarm('weapon');
+    this.crowdFavor = Math.min(100, this.crowdFavor + 4);
+    this.floatingNumbers.push({ x: victim.x, y: victim.y - 48, text: t('floatDisarmed'), color: '#ffae52', isCrit: true, vy: -32, timer: 1.0, maxTimer: 1.0 });
+    this.addLog(t('disarmWeaponLog', { name: victim.source.name }), victim.team === 'player' ? 'defy' : 'obey');
+  }
+
+  _knockShieldLoose(victim, dirAngle = 0) {
+    if (!victim || !this._unitHasShield(victim) || victim.state !== 'alive' || victim.disarmImmuneTimer > 0) return;
+    victim.shieldLost = true;
+    victim.disarmImmuneTimer = 4.0;
+    const scatterAng = dirAngle + (Math.random() < 0.5 ? 1 : -1) * (0.6 + Math.random() * 0.7);
+    const dist = 42 + Math.random() * 26;
+    const dest = this._clampInsideArena(victim.x + Math.cos(scatterAng) * dist, victim.y + Math.sin(scatterAng) * dist);
+    this.crowdDrops.push({
+      id: `loose_s_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      kind: 'dropped_shield',
+      shieldStyle: victim.source.weapon.archetype === 'spear' ? 'round' : 'tower',
+      ownerId: victim.id,
+      isLooseGear: true,
+      x: dest.x,
+      y: dest.y,
+      startX: victim.x,
+      startY: victim.y - 10,
+      arcHeight: 34,
+      flight: 0,
+      life: 35,
+      bobPhase: Math.random() * 6,
+      collected: false,
+    });
+    audio.playDisarm('shield');
+    this.crowdFavor = Math.min(100, this.crowdFavor + 3);
+    this.floatingNumbers.push({ x: victim.x, y: victim.y - 44, text: t('floatShieldLost'), color: '#85d6ff', isCrit: true, vy: -30, timer: 1.0, maxTimer: 1.0 });
+    this.addLog(t('disarmShieldLog', { name: victim.source.name }), victim.team === 'player' ? 'defy' : 'obey');
+  }
+
   _spawnCrowdDrop(forcedKind = null) {
+    const livingAll = this.units.filter((u) => u.state === 'alive');
+    const someoneDisarmed = livingAll.some((u) => !u.source.isBeast && u.disarmedWeapon);
     const aliveP = this.getLiving('player');
     const hurtAlly = aliveP.some((u) => u.hp < u.maxHp * 0.65);
-    const pool = hurtAlly
-      ? ['wine', 'wine', 'coin_pouch', 'fury_oil', 'aegis_charm']
-      : ['coin_pouch', 'fury_oil', 'aegis_charm', 'wine'];
+    const pool = someoneDisarmed
+      ? ['crowd_chair', 'crowd_club', 'crowd_sword', 'crowd_chair', 'crowd_club', 'crowd_sword', 'wine']
+      : hurtAlly
+        ? ['crowd_chair', 'crowd_club', 'crowd_sword', 'wine', 'wine', 'fury_oil', 'aegis_charm']
+        : ['crowd_chair', 'crowd_club', 'crowd_sword', 'crowd_chair', 'crowd_club', 'crowd_sword', 'fury_oil', 'aegis_charm', 'wine'];
     const kind = forcedKind || pool[Math.floor(Math.random() * pool.length)];
 
     let tx = ARENA_CX + (Math.random() * 440 - 220);
@@ -705,8 +891,9 @@ export class CombatSimulation {
       y: clamped.y,
       startX,
       startY,
+      arcHeight: 76,
       flight: 0,
-      life: 22,
+      life: 24,
       bobPhase: Math.random() * 6,
       collected: false,
     });
@@ -714,24 +901,25 @@ export class CombatSimulation {
   }
 
   _updateCrowdDrops(dt) {
-    // Threshold bursts as Favor rises + steady periodic crowd tosses
+    const activeCrowdCount = this.crowdDrops.filter((d) => !d.isLooseGear).length;
     for (const thr of this.crowdDropThresholds) {
       if (this.crowdFavor >= thr && !this.crowdDropTriggered.has(thr)) {
         this.crowdDropTriggered.add(thr);
-        if (this.crowdDrops.length < 3) this._spawnCrowdDrop();
+        if (activeCrowdCount < 4) this._spawnCrowdDrop();
       }
     }
     this.crowdDropTimer -= dt;
     if (this.crowdDropTimer <= 0) {
-      this.crowdDropTimer = 10.5 + Math.random() * 3.0;
-      if (this.crowdDrops.length < 3) this._spawnCrowdDrop();
+      this.crowdDropTimer = 8.0 + Math.random() * 2.5;
+      if (activeCrowdCount < 4) this._spawnCrowdDrop();
     }
 
     const living = this.units.filter((u) => u.state === 'alive');
     for (let i = this.crowdDrops.length - 1; i >= 0; i--) {
       const d = this.crowdDrops[i];
       if (d.flight < 1) {
-        d.flight = Math.min(1, d.flight + dt * 1.55);
+        const flightRate = d.isLooseGear ? 2.4 : 1.55;
+        d.flight = Math.min(1, d.flight + dt * flightRate);
         if (d.flight >= 1) {
           audio.playPickup('land');
           this.impactRings.push({ x: d.x, y: d.y + 4, r: 4, maxR: 22, color: '#e6c373', timer: 0.28, maxTimer: 0.28 });
@@ -746,27 +934,64 @@ export class CombatSimulation {
         continue;
       }
 
-      const picker = living.find((u) => (
-        (d.kind !== 'coin_pouch' || u.team === 'player')
-        && Math.hypot(u.x - d.x, u.y - d.y) <= 28
-      ));
+      const picker = living.find((u) => {
+        if (Math.hypot(u.x - d.x, u.y - d.y) > 28) return false;
+        const explicitOrder = u.order?.command === 'grab_drop' && u.order?.targetDropId === d.id;
+        if (d.kind === 'dropped_weapon') {
+          return !u.source.isBeast && (u.disarmedWeapon || explicitOrder);
+        }
+        if (d.kind === 'dropped_shield') {
+          return !u.source.isBeast && (u.shieldLost || explicitOrder);
+        }
+        if (d.kind === 'crowd_chair' || d.kind === 'crowd_club' || d.kind === 'crowd_sword') {
+          return !u.source.isBeast && (!u.tempWeapon || u.disarmedWeapon || explicitOrder);
+        }
+        return true;
+      });
+
       if (picker) {
         d.collected = true;
         let effectSummary = '';
         let floatText = '';
         let floatCol = '#7ee29a';
-        if (d.kind === 'wine') {
+
+        if (d.kind === 'dropped_weapon') {
+          if (d.ownerId === picker.id) {
+            picker.disarmedWeapon = false;
+            picker.tempWeapon = null;
+            picker.disarmImmuneTimer = 2.0;
+          } else {
+            picker.disarmedWeapon = false;
+            picker.disarmImmuneTimer = 2.0;
+            picker.tempWeapon = {
+              ...CROWD_WEAPON_SPECS.crowd_sword,
+              uses: 8,
+              usesLeft: 8,
+              maxUses: 8,
+            };
+          }
+          effectSummary = t('floatReArmed');
+          floatText = t('floatReArmed');
+          floatCol = '#f2c96d';
+        } else if (d.kind === 'dropped_shield') {
+          picker.shieldLost = false;
+          picker.disarmImmuneTimer = 2.0;
+          effectSummary = t('floatShieldBack');
+          floatText = t('floatShieldBack');
+          floatCol = '#85d6ff';
+        } else if (d.kind === 'crowd_chair' || d.kind === 'crowd_club' || d.kind === 'crowd_sword') {
+          const spec = CROWD_WEAPON_SPECS[d.kind];
+          picker.tempWeapon = { ...spec, usesLeft: spec.uses, maxUses: spec.uses };
+          picker.attackCooldown = Math.min(picker.attackCooldown, 0.14);
+          effectSummary = `${spec.damage} DMG (${spec.uses}×)`;
+          floatText = t(`crowdDrop_${d.kind}`).toUpperCase();
+          floatCol = d.kind === 'crowd_sword' ? '#e8eef5' : '#ffbb66';
+        } else if (d.kind === 'wine') {
           picker.hp = Math.min(picker.maxHp, picker.hp + 38);
           picker.stamina = Math.min(picker.maxStamina, picker.stamina + 35);
           effectSummary = '+38 HP & +35 ST';
           floatText = '+38 HP';
           floatCol = '#6ee684';
-        } else if (d.kind === 'coin_pouch') {
-          this.stats.bonusGold += 30;
-          this.crowdFavor = Math.min(100, this.crowdFavor + 5);
-          effectSummary = '+30 Coin';
-          floatText = t('floatCoin', { gold: 30 });
-          floatCol = '#f2c96d';
         } else if (d.kind === 'fury_oil') {
           picker.furyTimer = 10;
           effectSummary = '+28% DMG & +18% SPD';
@@ -778,6 +1003,7 @@ export class CombatSimulation {
           floatText = t('floatAegis');
           floatCol = '#85d6ff';
         }
+
         if (picker.team === 'player') this.stats.playerPickups += 1;
         audio.playPickup(d.kind);
         this.impactRings.push({ x: d.x, y: d.y, r: 6, maxR: 32, color: floatCol, timer: 0.3, maxTimer: 0.3 });
@@ -1030,6 +1256,7 @@ export class CombatSimulation {
     if (u.pounceCooldown > 0) u.pounceCooldown = Math.max(0, u.pounceCooldown - dt);
     if (u.trapImmuneTimer > 0) u.trapImmuneTimer = Math.max(0, u.trapImmuneTimer - dt);
     if (u.burnFloatCooldown > 0) u.burnFloatCooldown = Math.max(0, u.burnFloatCooldown - dt);
+    if (u.disarmImmuneTimer > 0) u.disarmImmuneTimer = Math.max(0, u.disarmImmuneTimer - dt);
     const recoilDecay = Math.pow(0.001, dt);
     u.hitRecoilX *= recoilDecay;
     u.hitRecoilY *= recoilDecay;
@@ -1169,8 +1396,11 @@ export class CombatSimulation {
     }
     u.targetId = target?.id || null;
 
+    const wp = this._getActiveWeaponProfile(u);
+    const hasMainSpecial = wp.isMain;
+
     // Retiarius weighted net throw
-    if (u.source.weapon.special === 'net_cast' && u.netCooldown <= 0 && target && cmd !== 'retreat') {
+    if (hasMainSpecial && u.source.weapon.special === 'net_cast' && u.netCooldown <= 0 && target && cmd !== 'retreat') {
       const dist = Math.hypot(target.x - u.x, target.y - u.y);
       if (dist > 68 && dist < 235 && target.rootedTimer <= 0) {
         u.netCooldown = 8.5;
@@ -1195,7 +1425,7 @@ export class CombatSimulation {
     }
 
     // Velites Shadow-Flank Dash behind target
-    if (u.source.weapon.archetype === 'daggers' && u.dashCooldown <= 0 && target && cmd !== 'retreat' && cmd !== 'hold') {
+    if (hasMainSpecial && u.source.weapon.archetype === 'daggers' && u.dashCooldown <= 0 && target && cmd !== 'retreat' && cmd !== 'hold') {
       const dist = Math.hypot(target.x - u.x, target.y - u.y);
       if (dist > 52 && dist < 155) {
         const behindAng = target.facing + Math.PI;
@@ -1225,7 +1455,7 @@ export class CombatSimulation {
     }
 
     // Hoplomachus Counter-Charge Brace Impale
-    if (u.source.weapon.archetype === 'spear' && u.braceCooldown <= 0 && target && cmd !== 'retreat') {
+    if (hasMainSpecial && u.source.weapon.archetype === 'spear' && u.braceCooldown <= 0 && target && cmd !== 'retreat') {
       const charger = foes.find((f) => {
         const dist = Math.hypot(f.x - u.x, f.y - u.y);
         if (dist < 44 || dist > 98) return false;
@@ -1341,7 +1571,7 @@ export class CombatSimulation {
         // Cornered against the stone podium wall — raise guard and fight back instead of sliding infinitely
         u.facing = Math.atan2(nearestFoe.y - u.y, nearestFoe.x - u.x);
         if (u.shieldRaiseTimer <= 0) u.shieldRaiseTimer = 0.35;
-        wantsAttack = nearestDist <= u.source.weapon.range + 8 && u.attackCooldown <= 0;
+        wantsAttack = nearestDist <= wp.range + 8 && u.attackCooldown <= 0;
       } else {
         if (nearestDist < 58 && this._canDodgeRoll(u, false)) {
           const escapeAng = Math.atan2(u.y - nearestFoe.y, u.x - nearestFoe.x) + (Math.random() - 0.5) * 0.5;
@@ -1368,7 +1598,7 @@ export class CombatSimulation {
           goalX = ward.x + Math.cos(ang) * 44;
           goalY = ward.y + Math.sin(ang) * 44;
           target = threat;
-          wantsAttack = Math.hypot(threat.x - u.x, threat.y - u.y) <= u.source.weapon.range + 10;
+          wantsAttack = Math.hypot(threat.x - u.x, threat.y - u.y) <= wp.range + 10;
         }
       } else {
         wantsAttack = true;
@@ -1384,10 +1614,10 @@ export class CombatSimulation {
       if (target) {
         u.facing = Math.atan2(target.y - u.y, target.x - u.x);
         const tDist = Math.hypot(target.x - u.x, target.y - u.y);
-        if (tDist <= u.source.weapon.range + 95) {
+        if (tDist <= wp.range + 95) {
           u.shieldRaiseTimer = Math.max(u.shieldRaiseTimer, 0.25);
         }
-        if (tDist <= u.source.weapon.range + 8) {
+        if (tDist <= wp.range + 8) {
           wantsAttack = true;
         }
       }
@@ -1395,7 +1625,7 @@ export class CombatSimulation {
       u.shieldRaiseTimer = Math.max(u.shieldRaiseTimer, 0.35);
       if (target) {
         const dist = Math.hypot(target.x - u.x, target.y - u.y);
-        const desired = u.source.weapon.range + 12;
+        const desired = wp.range + 12;
         u.facing = Math.atan2(target.y - u.y, target.x - u.x);
         if (dist > desired + 12) {
           goalX = target.x;
@@ -1404,7 +1634,7 @@ export class CombatSimulation {
           goalX = u.x - Math.cos(u.facing) * 60;
           goalY = u.y - Math.sin(u.facing) * 60;
         }
-        wantsAttack = dist <= u.source.weapon.range + 8 && u.attackCooldown <= -0.18;
+        wantsAttack = dist <= wp.range + 8 && u.attackCooldown <= -0.18;
       }
     } else if (target) {
       // attack, focus, finish — flank/surround + intercept moving foes
@@ -1413,21 +1643,21 @@ export class CombatSimulation {
       if (targetSpeed > 18) moveSpeed *= 1.14; // Pursuit surge to catch runners
 
       const dist = Math.hypot(target.x - u.x, target.y - u.y);
-      const arch = u.source.weapon.archetype;
+      const arch = wp.archetype;
       u.facing = Math.atan2(target.y - u.y, target.x - u.x);
-      if ((arch === 'spear' || arch === 'trident_net') && dist < u.source.weapon.range * 0.56 && ovalDist < 0.82 && cmd !== 'finish') {
+      if ((arch === 'spear' || arch === 'trident_net') && dist < wp.range * 0.56 && ovalDist < 0.82 && cmd !== 'finish') {
         // Polearms & Retiarii step back to keep sweet-spot kiting distance
         goalX = u.x - Math.cos(u.facing) * 48;
         goalY = u.y - Math.sin(u.facing) * 48;
         moveSpeed *= 0.82;
-      } else if (dist > u.source.weapon.range - 2) {
-        const slotGoal = this._computeAttackGoal(u, target, allies);
+      } else if (dist > wp.range - 2) {
+        const slotGoal = this._computeAttackGoal(u, target, allies, wp.range);
         goalX = slotGoal.x;
         goalY = slotGoal.y;
       }
-      if (dist <= u.source.weapon.range + 6) {
+      if (dist <= wp.range + 6) {
         wantsAttack = true;
-      } else if ((!u.order || cmd === 'attack' || cmd === 'focus' || cmd === 'finish') && u.attackCooldown <= 0 && u.stamina >= u.source.weapon.staminaCost * 0.6) {
+      } else if ((!u.order || cmd === 'attack' || cmd === 'focus' || cmd === 'finish') && u.attackCooldown <= 0 && u.stamina >= wp.staminaCost * 0.6) {
         // Autonomous tactical chain-breaking when tethered out of range of target
         const anchorChain = this.chains.find((c) => c.intact && c.aId === u.id && (c.kind === 'pillar' || c.kind === 'stone'));
         const ep = anchorChain ? this.getChainEndpoints(anchorChain) : null;
@@ -1462,17 +1692,27 @@ export class CombatSimulation {
       }
     }
 
-    // Opportunistic nearby crowd toss pickup when fighting autonomously
-    if (!u.order && this.crowdDrops.length) {
+    // Smart autonomous pickup AI for fallen gear, thrown crowd weapons, and wine
+    if (!u.order && !u.source.isBeast && this.crowdDrops.length) {
       const landed = this.crowdDrops.filter((d) => !d.collected && d.flight >= 1);
       if (landed.length) {
-        const wantWine = u.hp < u.maxHp * 0.62
-          ? landed.find((d) => d.kind === 'wine' && Math.hypot(d.x - u.x, d.y - u.y) < 140)
-          : null;
-        const wantCoin = (!wantWine && u.team === 'player')
-          ? landed.find((d) => d.kind === 'coin_pouch' && Math.hypot(d.x - u.x, d.y - u.y) < 90)
-          : null;
-        const autoDrop = wantWine || wantCoin;
+        let autoDrop = null;
+        if (u.disarmedWeapon && !u.tempWeapon) {
+          const weaponKinds = new Set(['dropped_weapon', 'crowd_sword', 'crowd_club', 'crowd_chair']);
+          autoDrop = landed
+            .filter((d) => weaponKinds.has(d.kind) && Math.hypot(d.x - u.x, d.y - u.y) < 260)
+            .sort((a, b) => Math.hypot(a.x - u.x, a.y - u.y) - Math.hypot(b.x - u.x, b.y - u.y))[0] || null;
+        } else if (u.shieldLost) {
+          autoDrop = landed
+            .filter((d) => d.kind === 'dropped_shield' && Math.hypot(d.x - u.x, d.y - u.y) < 150)
+            .sort((a, b) => Math.hypot(a.x - u.x, a.y - u.y) - Math.hypot(b.x - u.x, b.y - u.y))[0] || null;
+        }
+        if (!autoDrop && u.hp < u.maxHp * 0.62) {
+          autoDrop = landed.find((d) => d.kind === 'wine' && Math.hypot(d.x - u.x, d.y - u.y) < 140) || null;
+        }
+        if (!autoDrop && !u.tempWeapon) {
+          autoDrop = landed.find((d) => (d.kind === 'crowd_chair' || d.kind === 'crowd_sword') && Math.hypot(d.x - u.x, d.y - u.y) < 110) || null;
+        }
         if (autoDrop) {
           goalX = autoDrop.x;
           goalY = autoDrop.y;
@@ -1534,12 +1774,12 @@ export class CombatSimulation {
     }
 
     // Execute strike
-    if (wantsAttack && target && target.state === 'alive' && u.attackCooldown <= 0 && u.stamina >= u.source.weapon.staminaCost * 0.6) {
+    if (wantsAttack && target && target.state === 'alive' && u.attackCooldown <= 0 && u.stamina >= wp.staminaCost * 0.6) {
       this._performStrike(u, target, cmd);
     }
   }
 
-  _computeAttackGoal(u, target, allies) {
+  _computeAttackGoal(u, target, allies, customRange = null) {
     // Lead moving targets so pursuers cut off their escape path
     const targetSpd = Math.hypot(target.vx, target.vy);
     const leadT = targetSpd > 18 ? 0.42 : 0;
@@ -1559,7 +1799,7 @@ export class CombatSimulation {
       : Math.atan2(u.y - target.y, u.x - target.x);
     const angleOffset = (idx / mob.length) * Math.PI * 2;
     const ang = baseAngle + angleOffset;
-    const desiredDist = Math.max(24, u.source.weapon.range - 8);
+    const desiredDist = Math.max(24, (customRange ?? u.source.weapon.range) - 8);
 
     let gx = baseX + Math.cos(ang) * desiredDist;
     let gy = baseY + Math.sin(ang) * desiredDist;
@@ -1613,15 +1853,15 @@ export class CombatSimulation {
   }
 
   _performStrike(attacker, defender, cmd) {
-    const w = attacker.source.weapon;
+    const wp = this._getActiveWeaponProfile(attacker);
     const speedBonus = (cmd === 'finish' ? 1.2 : 1.0)
       * (this.roarTriggered && attacker.team === 'player' ? 1.12 : 1.0)
       * (attacker.furyTimer > 0 ? 1.18 : 1.0);
-    attacker.attackCooldown = 1 / Math.max(0.45, attacker.derived.attackSpeed * speedBonus);
-    attacker.stamina = Math.max(0, attacker.stamina - w.staminaCost);
+    attacker.attackCooldown = 1 / Math.max(0.45, wp.speed * speedBonus);
+    attacker.stamina = Math.max(0, attacker.stamina - wp.staminaCost);
     attacker.facing = Math.atan2(defender.y - attacker.y, defender.x - attacker.x);
 
-    if (w.archetype === 'heavy_axe') {
+    if (wp.isMain && wp.archetype === 'heavy_axe') {
       attacker.animState = 'strike';
       attacker.animTimer = 0.48;
       attacker.animMaxTimer = 0.48;
@@ -1632,7 +1872,7 @@ export class CombatSimulation {
         x: attacker.x + Math.cos(attacker.facing) * 16,
         y: attacker.y - 12 + Math.sin(attacker.facing) * 10,
         angle: attacker.facing,
-        radius: w.range * 0.92,
+        radius: wp.range * 0.92,
         color: cmd === 'finish' ? '#ff6a4d' : '#ff944d',
         style: 'axe_cleave',
         hand: 0,
@@ -1647,7 +1887,7 @@ export class CombatSimulation {
       const arcTargets = foes.filter((f) => {
         if (f.id === defender.id) return true;
         const d = Math.hypot(f.x - attacker.x, f.y - attacker.y);
-        if (d > w.range + 10) return false;
+        if (d > wp.range + 10) return false;
         let diff = Math.atan2(f.y - attacker.y, f.x - attacker.x) - attacker.facing;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
@@ -1660,17 +1900,17 @@ export class CombatSimulation {
         });
       });
       this._checkCollateralChainHits(
-        attacker.x + Math.cos(attacker.facing) * (w.range * 0.55),
-        attacker.y - 8 + Math.sin(attacker.facing) * (w.range * 0.55),
+        attacker.x + Math.cos(attacker.facing) * (wp.range * 0.55),
+        attacker.y - 8 + Math.sin(attacker.facing) * (wp.range * 0.55),
         attacker,
-        attacker.derived.damage
+        wp.damage
       );
       return;
     }
 
     this._executeSingleStrike(attacker, defender, cmd, { isOffhand: false, hand: 0, dmgMult: 1.0 });
 
-    if (w.archetype === 'dual_sicae') {
+    if (wp.isMain && wp.archetype === 'dual_sicae') {
       this.pendingStrikes.push({
         attackerId: attacker.id,
         defenderId: defender.id,
@@ -1681,13 +1921,25 @@ export class CombatSimulation {
   }
 
   _executeSingleStrike(attacker, defender, cmd, { isOffhand = false, hand = 0, dmgMult = 1.0, forceImpale = false } = {}) {
-    const w = attacker.source.weapon;
-    const arch = w.archetype;
+    const wp = this._getActiveWeaponProfile(attacker);
+    const arch = wp.archetype;
     let animDur = 0.36;
     let style = 'gladius_cut';
     let color = cmd === 'finish' ? '#ff6a4d' : '#fff1d0';
 
-    if (arch === 'spear') {
+    if (arch === 'crowd_chair' || arch === 'crowd_club') {
+      animDur = 0.42;
+      style = 'axe_cleave';
+      color = '#ffbb66';
+    } else if (arch === 'crowd_sword') {
+      animDur = 0.34;
+      style = 'gladius_cut';
+      color = '#f0f6ff';
+    } else if (arch === 'unarmed') {
+      animDur = 0.25;
+      style = 'dagger_jab';
+      color = '#f5e2c8';
+    } else if (arch === 'spear') {
       animDur = 0.38;
       style = 'spear_thrust';
       color = forceImpale ? '#ffcf5c' : '#f0f6ff';
@@ -1717,12 +1969,12 @@ export class CombatSimulation {
       x: attacker.x + Math.cos(attacker.facing) * 16,
       y: attacker.y - 12 + Math.sin(attacker.facing) * 10,
       angle: attacker.facing,
-      radius: w.range * (isThrustStyle ? 0.92 : 0.85),
+      radius: wp.range * (isThrustStyle ? 0.92 : 0.85),
       color,
       style,
       hand,
       isThrust: isThrustStyle,
-      isHeavy: w.special === 'cleave_break' || cmd === 'finish' || forceImpale,
+      isHeavy: wp.special === 'cleave_break' || arch === 'crowd_chair' || cmd === 'finish' || forceImpale,
       isCrit: false,
       timer: animDur * 0.9,
       maxTimer: animDur * 0.9,
@@ -1734,7 +1986,7 @@ export class CombatSimulation {
       (attacker.x + defender.x) * 0.5,
       (attacker.y + defender.y) * 0.5 - 6,
       attacker,
-      attacker.derived.damage * dmgMult
+      wp.damage * dmgMult
     );
   }
 
@@ -1744,10 +1996,11 @@ export class CombatSimulation {
       this.floatingNumbers.push({ x: defender.x, y: defender.y - 38, text: t('floatDodge'), color: defender.rollTrailColor || '#c7a6ff', vy: -28, timer: 0.7, maxTimer: 0.7 });
       return;
     }
-    const w = attacker.source.weapon;
+    const wp = this._getActiveWeaponProfile(attacker);
+    const w = wp.isMain ? attacker.source.weapon : { archetype: wp.archetype, special: null, passiveId: null };
     const hitX = (attacker.x + defender.x) * 0.52;
     const hitY = (attacker.y + defender.y) * 0.5 - 12;
-    const isHeavy = w.special === 'cleave_break' || cmd === 'finish' || forceImpale;
+    const isHeavy = wp.special === 'cleave_break' || wp.archetype === 'crowd_chair' || cmd === 'finish' || forceImpale;
     const defCmd = defender.order?.command || 'attack';
     const dist = Math.hypot(defender.x - attacker.x, defender.y - attacker.y) || 1;
 
@@ -1781,18 +2034,23 @@ export class CombatSimulation {
     }
 
     // Block check
+    const hasShield = this._unitHasShield(defender);
     let blockChance = defender.derived.blockChance + (defender.aegisTimer > 0 ? 28 : 0);
+    if (!hasShield && (defender.source.weapon.archetype === 'gladius' || defender.source.weapon.archetype === 'spear' || defender.source.isBoss)) {
+      blockChance = Math.max(4, blockChance - 22);
+    }
     if (defCmd === 'defend') blockChance += 34;
     else if (defCmd === 'hold') blockChance += 18;
     else if (defCmd === 'finish') blockChance -= 25;
-    if (w.special === 'cleave_break') blockChance -= 18; // Two-handed axe crushes shields
+    if (wp.special === 'cleave_break') blockChance -= 18;
     if (this.ruleId === 'blood_sand') blockChance -= 20;
 
-    // Murmillo Shield Wall aura for nearby allies
+    // Murmillo Shield Wall aura for nearby allies (requires shield!)
     const shieldWallBuddy = this.units.find((ally) => (
       ally.team === defender.team
       && ally.state === 'alive'
       && ally.id !== defender.id
+      && this._unitHasShield(ally)
       && ally.source.weapon.archetype === 'gladius'
       && (ally.order?.command === 'hold' || ally.order?.command === 'defend')
       && Math.hypot(ally.x - defender.x, ally.y - defender.y) <= 65
@@ -1815,7 +2073,7 @@ export class CombatSimulation {
 
     let blockBypassMult = 1.0;
     if (blockChance > 0 && Math.random() * 100 < Math.max(4, blockChance)) {
-      if (w.archetype === 'heavy_axe' && Math.random() < 0.5) {
+      if (wp.isMain && wp.archetype === 'heavy_axe' && Math.random() < 0.5) {
         // Heavy Axe Guard Shatter: breaks right through the shield!
         blockBypassMult = 0.55;
         defender.staggerTimer = Math.max(defender.staggerTimer, 0.6);
@@ -1827,6 +2085,9 @@ export class CombatSimulation {
         this.impactRings.push({ x: hitX, y: hitY, r: 6, maxR: 42, color: '#ff944d', timer: 0.28, maxTimer: 0.28 });
         this._triggerImpactFeel(6.2, 0.16, 0.04);
         this.floatingNumbers.push({ x: defender.x, y: defender.y - 52, text: t('floatGuardBreak'), color: '#ff9d52', vy: -32, timer: 1.0, maxTimer: 1.0 });
+        if (hasShield && Math.random() < 0.42) {
+          this._knockShieldLoose(defender, attacker.facing);
+        }
       } else {
         defender.shieldRaiseTimer = 0.45;
         defender.animState = 'block';
@@ -1841,8 +2102,13 @@ export class CombatSimulation {
         this._triggerImpactFeel(2.4, 0.09, 0);
         this.floatingNumbers.push({ x: defender.x, y: defender.y - 36, text: t('floatBlock'), color: '#b9d4e8', vy: -26, timer: 0.85, maxTimer: 0.85 });
 
-        // Murmillo Shield Slam on block
-        if (defender.source.weapon.archetype === 'gladius') {
+        // Parry-disarm chance against low-stamina attacker
+        if (!attacker.source.isBeast && !attacker.disarmedWeapon && attacker.disarmImmuneTimer <= 0 && attacker.stamina < 28 && Math.random() < 0.14) {
+          this._knockWeaponLoose(attacker, defender.facing);
+        }
+
+        // Murmillo Shield Slam on block (requires shield!)
+        if (hasShield && defender.source.weapon.archetype === 'gladius') {
           const slamChance = (defCmd === 'defend' || defCmd === 'hold') ? 1.0 : 0.45;
           if (Math.random() < slamChance) {
             defender.shieldSlamTimer = 0.28;
@@ -1857,6 +2123,13 @@ export class CombatSimulation {
             this.impactRings.push({ x: attacker.x, y: attacker.y - 12, r: 6, maxR: 36, color: '#f2be5c', timer: 0.24, maxTimer: 0.24 });
             this._triggerImpactFeel(4.8, 0.15, 0.03);
             this.floatingNumbers.push({ x: attacker.x, y: attacker.y - 42, text: `${t('floatBashed')} -6`, color: '#f2be5c', vy: -28, timer: 0.9, maxTimer: 0.9 });
+            if (attacker.state === 'alive' && Math.random() < 0.22) {
+              if (this._unitHasShield(attacker) && Math.random() < 0.5) {
+                this._knockShieldLoose(attacker, defender.facing);
+              } else {
+                this._knockWeaponLoose(attacker, defender.facing);
+              }
+            }
             if (attacker.hp <= 0) {
               this._downUnit(attacker, defender, t('struckDownBy', { name: defender.source.name }));
             }
@@ -1867,14 +2140,14 @@ export class CombatSimulation {
     }
 
     // Damage calculation (0.78 pacing factor for longer tactical clashes)
-    let dmg = attacker.derived.damage * 0.78 * dmgMult * blockBypassMult * (0.88 + Math.random() * 0.24);
+    let dmg = wp.damage * 0.78 * dmgMult * blockBypassMult * (0.88 + Math.random() * 0.24);
     if (this.ruleId === 'blood_sand') dmg *= 1.25;
     if (cmd === 'finish') dmg *= 1.32;
     if (defCmd === 'finish') dmg *= 1.25;
     if (attacker.furyTimer > 0) dmg *= 1.28;
 
     let isPackFrenzy = false;
-    if (w.special === 'pack_bleed') {
+    if (wp.special === 'pack_bleed') {
       const packBuddy = this.getLiving(attacker.team).some(
         (ally) => ally.id !== attacker.id && Math.hypot(ally.x - defender.x, ally.y - defender.y) <= 68
       );
@@ -1886,7 +2159,7 @@ export class CombatSimulation {
     }
 
     let isBackstab = false;
-    if (w.archetype === 'daggers') {
+    if (wp.isMain && wp.archetype === 'daggers') {
       const cosAng = (Math.cos(defender.facing) * (attacker.x - defender.x) + Math.sin(defender.facing) * (attacker.y - defender.y)) / dist;
       if (cosAng < -0.2 || defender.targetId !== attacker.id) {
         dmg *= 1.42;
@@ -1896,7 +2169,7 @@ export class CombatSimulation {
     }
 
     let isSkewer = false;
-    if (w.archetype === 'trident_net' && defender.rootedTimer > 0) {
+    if (wp.isMain && wp.archetype === 'trident_net' && defender.rootedTimer > 0) {
       isSkewer = true;
       defender.staggerTimer = Math.max(defender.staggerTimer, 0.45);
       const yanked = this._clampInsideArena(defender.x - Math.cos(attacker.facing) * 8, defender.y - Math.sin(attacker.facing) * 8);
@@ -1906,7 +2179,7 @@ export class CombatSimulation {
 
     if (w.passiveId === 'execute' && defender.hp / Math.max(1, defender.maxHp) < 0.45) dmg *= 1.35;
 
-    let critChance = attacker.derived.critChance + (cmd === 'finish' ? 12 : 0);
+    let critChance = wp.critBonus + (cmd === 'finish' ? 12 : 0);
     const isCrit = Math.random() * 100 < critChance;
     if (isCrit) {
       dmg *= (this.ruleId === 'heavy_mist' ? 1.8 : 1.55);
@@ -1916,7 +2189,7 @@ export class CombatSimulation {
       }
     }
 
-    const mitigation = isSkewer ? 0 : w.special === 'cleave_break' ? defender.derived.armorMitigation * 0.55 : defender.derived.armorMitigation;
+    const mitigation = isSkewer ? 0 : wp.special === 'cleave_break' ? defender.derived.armorMitigation * 0.55 : defender.derived.armorMitigation;
     let finalDmg = Math.max(isOffhand ? 2 : 4, Math.round(dmg - mitigation * 0.48));
     if (defender.source.armor?.passiveId === 'unbroken' && defender.hp / Math.max(1, defender.maxHp) < 0.4) {
       finalDmg = Math.max(3, Math.round(finalDmg * 0.75));
@@ -1947,29 +2220,73 @@ export class CombatSimulation {
       this._spawnSparks(defender.x, defender.y - 12, 8);
     }
 
-    // Class Knockback / Pushback
+    // Class Knockback / Pushback + Crowd Weapon impacts
     if (forceImpale) {
       defender.staggerTimer = Math.max(defender.staggerTimer, 0.75);
       const impaled = this._clampInsideArena(defender.x + Math.cos(attacker.facing) * 22, defender.y + Math.sin(attacker.facing) * 22);
       defender.x = impaled.x;
       defender.y = impaled.y;
+    } else if (wp.isTemp && wp.temp?.kind === 'crowd_chair') {
+      defender.staggerTimer = Math.max(defender.staggerTimer, wp.temp.staggerDur || 0.75);
+      const pushed = this._clampInsideArena(defender.x + Math.cos(attacker.facing) * (wp.temp.knockback || 22), defender.y + Math.sin(attacker.facing) * (wp.temp.knockback || 22));
+      defender.x = pushed.x;
+      defender.y = pushed.y;
+      audio.playWoodSmash();
+      this._spawnWoodSplinters(hitX, hitY, 7);
+    } else if (wp.isTemp && wp.temp?.kind === 'crowd_club') {
+      if (Math.random() < (wp.temp.staggerChance || 0.42)) {
+        defender.staggerTimer = Math.max(defender.staggerTimer, wp.temp.staggerDur || 0.5);
+      }
+      const pushed = this._clampInsideArena(defender.x + Math.cos(attacker.facing) * (wp.temp.knockback || 12), defender.y + Math.sin(attacker.facing) * (wp.temp.knockback || 12));
+      defender.x = pushed.x;
+      defender.y = pushed.y;
+      audio.playWoodSmash();
     } else if (!isSkewer) {
-      const kb = (w.archetype === 'spear' && dist >= 54) ? 14 : (w.special === 'cleave_break' || isCrit) ? 12 : 6;
+      const kb = (wp.archetype === 'spear' && dist >= 54) ? 14 : (wp.special === 'cleave_break' || isCrit) ? 12 : 6;
       const pushed = this._clampInsideArena(defender.x + Math.cos(attacker.facing) * kb, defender.y + Math.sin(attacker.facing) * kb);
       defender.x = pushed.x;
       defender.y = pushed.y;
     }
 
+    // Hit-triggered shield knock-loose & weapon disarm on heavy/crit/chair hits
+    if (defender.hp > 0 && !defender.source.isBeast && (isCrit || isHeavy || wp.archetype === 'crowd_chair')) {
+      const tiredBonus = defender.stamina < 25 ? 0.08 : 0;
+      if (this._unitHasShield(defender)) {
+        const sChance = (wp.archetype === 'crowd_chair' ? 0.34 : isCrit ? 0.22 : 0.15) + tiredBonus;
+        if (Math.random() < sChance) this._knockShieldLoose(defender, attacker.facing);
+      } else if (!defender.disarmedWeapon) {
+        const wChance = (wp.archetype === 'crowd_chair' ? 0.28 : isCrit ? 0.22 : 0.12) + (defender.stamina < 28 ? 0.08 : 0);
+        if (Math.random() < wChance) this._knockWeaponLoose(defender, attacker.facing);
+      }
+    }
+
+    // Temp crowd weapon durability decrement
+    if (wp.isTemp && attacker.tempWeapon) {
+      attacker.tempWeapon.usesLeft -= 1;
+      if (attacker.tempWeapon.usesLeft <= 0) {
+        const wasChair = attacker.tempWeapon.kind === 'crowd_chair';
+        attacker.tempWeapon = null;
+        if (wasChair) {
+          this._spawnWoodSplinters(hitX, hitY, 10);
+          audio.playWoodSmash();
+          this.floatingNumbers.push({ x: attacker.x, y: attacker.y - 46, text: t('floatChairSmashed'), color: '#ffbb66', isCrit: true, vy: -32, timer: 1.0, maxTimer: 1.0 });
+          this.addLog(t('chairSmashLog', { name: attacker.source.name }), 'crowd');
+        } else {
+          this.floatingNumbers.push({ x: attacker.x, y: attacker.y - 44, text: t('floatWeaponBroke'), color: '#d8dee6', vy: -28, timer: 0.9, maxTimer: 0.9 });
+        }
+      }
+    }
+
     // Stacking Bleed (Dimachaerus, Bestiarii beasts) & Spear Hold Brace
-    const beastBleed = (w.special === 'pounce_bleed' || w.special === 'pack_bleed') && Math.random() < 0.4;
-    if ((w.special === 'bleed' && Math.random() < 0.5) || beastBleed || (this.ruleId === 'blood_sand' && Math.random() < 0.25)) {
+    const beastBleed = (wp.special === 'pounce_bleed' || wp.special === 'pack_bleed') && Math.random() < 0.4;
+    if ((wp.special === 'bleed' && Math.random() < 0.5) || beastBleed || (this.ruleId === 'blood_sand' && Math.random() < 0.25)) {
       defender.bleedStacks = Math.min(3, (defender.bleedStacks || 0) + 1);
       defender.bleedTimer = 4.2;
       defender.bleedDps = 2.1 * defender.bleedStacks;
       const bleedTxt = defender.bleedStacks > 1 ? `${t('floatBleed')} ×${defender.bleedStacks}` : t('floatBleed');
       this.floatingNumbers.push({ x: defender.x, y: defender.y - 52, text: bleedTxt, color: '#e84848', vy: -26, timer: 0.9, maxTimer: 0.9 });
     }
-    if (w.special === 'brace_reach' && defCmd === 'attack' && attacker.order?.command === 'hold') {
+    if (wp.special === 'brace_reach' && defCmd === 'attack' && attacker.order?.command === 'hold') {
       defender.staggerTimer = Math.max(defender.staggerTimer, 0.5);
     }
 
@@ -1984,7 +2301,9 @@ export class CombatSimulation {
       this.floatingNumbers.push({ x: attacker.x, y: attacker.y - 34, text: t('packFrenzyFloat'), color: '#f2be5c', vy: -26, timer: 0.75, maxTimer: 0.75 });
     }
 
-    audio.playSwordHit(isCrit || w.special === 'cleave_break' || forceImpale);
+    if (!wp.isTemp || !wp.temp?.isWood) {
+      audio.playSwordHit(isCrit || wp.special === 'cleave_break' || forceImpale);
+    }
     this.hitFlashes.push({
       x: hitX,
       y: hitY,
