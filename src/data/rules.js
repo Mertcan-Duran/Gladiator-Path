@@ -8,13 +8,13 @@ export const ARENA_RULES = {
     icon: '⛓️',
     en: {
       name: 'Iron Chains',
-      shortDesc: 'Fighters are shackled in pairs.',
-      detail: 'Teammates are bound together by iron chains (max 125px apart). While chained and standing side-by-side, they gain +12% Block Chance!',
+      shortDesc: 'Fighters are shackled in black iron chains to partners, stones, or center pillars — strike chains to break free!',
+      detail: 'Black iron chains shackle fighters to teammates (+12% Block side-by-side), heavy round stone boulders (slow drag), or central arena pillars. Strike any chain (or click it) to shatter it!',
     },
     tr: {
       name: 'Demir Zincirler',
-      shortDesc: 'Savaşçılar ikişerli zincirlenir.',
-      detail: 'Takım arkadaşları birbirine demir zincirle bağlanır (en fazla 125px mesafe). Zincirli ortaklar yan yana dururken +%12 Blok Şansı kazanır!',
+      shortDesc: 'Savaşçılar siyah demir zincirlerle birbirine, ağır taşlara veya orta sütunlara bağlanır — vurarak kırılabilir!',
+      detail: 'Siyah demir halkalı zincirler gladyatörleri takım arkadaşlarına (yan yana +%12 Blok), ağır yuvarlak taşlara veya arena ortasındaki sütunlara bağlar. Zincirlere vurarak (veya tıklayarak) kırabilirsiniz!',
     },
   },
   duel_gauntlet: {

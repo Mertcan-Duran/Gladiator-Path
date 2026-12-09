@@ -100,7 +100,7 @@ function buildArenaBackdrop() {
   return off;
 }
 
-export function renderArena(canvas, sim, { selectedUnitIds = [], hoverUnitId = null, targetEnemyId = null, targetMode = null }) {
+export function renderArena(canvas, sim, { selectedUnitIds = [], hoverUnitId = null, hoverChainId = null, targetEnemyId = null, targetMode = null }) {
   if (!canvas || !sim) return;
   const ctx = canvas.getContext('2d');
   ctx.imageSmoothingEnabled = false;
@@ -181,24 +181,11 @@ export function renderArena(canvas, sim, { selectedUnitIds = [], hoverUnitId = n
     ctx.restore();
   }
 
-  // Iron Chains between shackled partners
+  // Black forged Iron Chains anchoring fighters to partners, round stones, or center pillars
   if (sim.chains && sim.chains.length) {
     for (const c of sim.chains) {
       if (!c.intact) continue;
-      const a = sim.units.find((u) => u.id === c.aId && u.state === 'alive');
-      const b = sim.units.find((u) => u.id === c.bId && u.state === 'alive');
-      if (!a || !b) continue;
-      const midX = (a.x + b.x) / 2;
-      const midY = (a.y + b.y) / 2 + 10;
-      ctx.save();
-      ctx.beginPath();
-      ctx.moveTo(a.x, a.y - 4);
-      ctx.quadraticCurveTo(midX, midY, b.x, b.y - 4);
-      ctx.strokeStyle = '#9aa3ad';
-      ctx.lineWidth = 3;
-      ctx.setLineDash([5, 3]);
-      ctx.stroke();
-      ctx.restore();
+      drawIronChain(ctx, sim, c, hoverChainId === c.id, sim.time);
     }
   }
 
@@ -255,21 +242,44 @@ export function renderArena(canvas, sim, { selectedUnitIds = [], hoverUnitId = n
     }
   }
 
-  // Sort units by Y for genuine 2.5D depth overlap (downed first, then standing)
+  // Sort units + arena props by Y for genuine 2.5D depth overlap (downed units first, then standing + props)
   const sortedUnits = [...sim.units].sort((a, b) => {
     if (a.state !== 'alive' && b.state === 'alive') return -1;
     if (a.state === 'alive' && b.state !== 'alive') return 1;
     return a.y - b.y;
   });
 
-  for (const u of sortedUnits) {
-    drawGladiator25D(ctx, u, {
-      isSelected: selectedUnitIds.includes(u.id),
-      isHovered: hoverUnitId === u.id,
-      isTargeted: targetEnemyId === u.id,
-      targetMode,
-      time: sim.time,
-    });
+  const drawables = [
+    ...sim.units.map((u) => ({
+      kind: 'unit',
+      y: u.y,
+      isDowned: u.state !== 'alive',
+      ref: u,
+    })),
+    ...(sim.arenaProps || []).map((prop) => ({
+      kind: 'prop',
+      y: prop.y,
+      isDowned: false,
+      ref: prop,
+    })),
+  ].sort((a, b) => {
+    if (a.isDowned && !b.isDowned) return -1;
+    if (!a.isDowned && b.isDowned) return 1;
+    return a.y - b.y;
+  });
+
+  for (const item of drawables) {
+    if (item.kind === 'prop') {
+      drawArenaProp(ctx, item.ref);
+    } else {
+      drawGladiator25D(ctx, item.ref, {
+        isSelected: selectedUnitIds.includes(item.ref.id),
+        isHovered: hoverUnitId === item.ref.id,
+        isTargeted: targetEnemyId === item.ref.id,
+        targetMode,
+        time: sim.time,
+      });
+    }
   }
 
   // Expanding impact shockwave rings & Murmillo shield slam waves
@@ -536,6 +546,21 @@ export function renderArena(canvas, sim, { selectedUnitIds = [], hoverUnitId = n
       ctx.lineTo(pt.x, pt.y);
       ctx.stroke();
       ctx.restore();
+    } else if (pt.kind === 'chain_shard') {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, p * 1.4);
+      ctx.translate(pt.x, pt.y);
+      ctx.rotate(pt.rot || 0);
+      ctx.strokeStyle = '#09090c';
+      ctx.fillStyle = '#1d1f26';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, pt.size || 3.8, (pt.size || 3.8) * 0.55, 0, 0, Math.PI * 1.65);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#5e6573';
+      ctx.fillRect(-1.5, -1.5, 2, 1.2);
+      ctx.restore();
     } else if (pt.kind === 'dust') {
       const dx = Math.round(pt.x);
       const dy = Math.round(pt.y);
@@ -607,6 +632,204 @@ export function renderArena(canvas, sim, { selectedUnitIds = [], hoverUnitId = n
   vignette.addColorStop(1, 'rgba(0,0,0,0.45)');
   ctx.fillStyle = vignette;
   ctx.fillRect(0, 0, ARENA_W, ARENA_H);
+}
+
+function drawIronChain(ctx, sim, c, isHovered, time) {
+  const ep = sim.getChainEndpoints(c);
+  if (!ep) return;
+  const { ax, ay, bx, by } = ep;
+  const dist = Math.hypot(bx - ax, by - ay);
+  const tension = Math.min(1, dist / Math.max(1, c.maxLen));
+  const sag = Math.max(1.5, (1 - tension) * 22);
+  const tremor = tension >= 0.94 ? Math.sin(time * 42) * 0.9 : 0;
+  const midX = (ax + bx) * 0.5;
+  const midY = (ay + by) * 0.5 + sag + tremor;
+
+  // Soft ground shadow curve under the heavy iron chain
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(ax, ay + 6);
+  ctx.quadraticCurveTo(midX, midY + 7, bx, by + 6);
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.24)';
+  ctx.lineWidth = 5;
+  ctx.stroke();
+
+  const approxLen = Math.hypot(midX - ax, midY - ay) + Math.hypot(bx - midX, by - midY);
+  const steps = Math.max(6, Math.ceil(approxLen / 7.5));
+  const flash = (c.flashTimer || 0) > 0;
+
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const u = 1 - t;
+    const lx = u * u * ax + 2 * u * t * midX + t * t * bx;
+    const ly = u * u * ay + 2 * u * t * midY + t * t * by;
+    const tx = 2 * u * (midX - ax) + 2 * t * (bx - midX);
+    const ty = 2 * u * (midY - ay) + 2 * t * (by - midY);
+    const ang = Math.atan2(ty, tx);
+
+    ctx.save();
+    ctx.translate(lx, ly);
+    ctx.rotate(ang);
+    if (i % 2 === 0) {
+      // Wide face-on forged black iron oval link
+      ctx.fillStyle = flash ? '#ffcf70' : '#1c1d22';
+      ctx.strokeStyle = flash ? '#ffffff' : isHovered ? '#f2c96d' : '#09080a';
+      ctx.lineWidth = isHovered ? 1.8 : 1.3;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 4.6, 2.7, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = flash ? '#fff6d6' : '#59606d';
+      ctx.fillRect(-2.2, -1.6, 4.2, 1.0);
+    } else {
+      // Edge-on forged black iron connecting link
+      ctx.fillStyle = flash ? '#ffd98a' : '#0f1014';
+      ctx.strokeStyle = flash ? '#ffffff' : isHovered ? '#d8a74a' : '#060608';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 2.6, 1.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#434954';
+      ctx.fillRect(-1.2, -0.8, 2.4, 0.8);
+    }
+    ctx.restore();
+  }
+
+  // Chain structural HP bar when damaged or hovered
+  if (c.hp < c.maxHp || isHovered) {
+    const barX = (ax + 2 * midX + bx) * 0.25;
+    const barY = (ay + 2 * midY + by) * 0.25 - 12;
+    const barW = 28;
+    const pct = Math.max(0, c.hp / Math.max(1, c.maxHp));
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.78)';
+    ctx.fillRect(barX - barW / 2 - 1, barY - 1, barW + 2, 6);
+    ctx.fillStyle = isHovered ? '#ffd76a' : '#9aa3ad';
+    ctx.fillRect(barX - barW / 2, barY, barW * pct, 4);
+  }
+  ctx.restore();
+}
+
+function drawArenaProp(ctx, prop) {
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  const x = Math.round(prop.x);
+  const y = Math.round(prop.y);
+
+  if (prop.kind === 'stone') {
+    const r = prop.r || 15;
+    // Sand shadow beneath round stone boulder
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+    ctx.beginPath();
+    ctx.ellipse(x + 2, y + r * 0.62, r * 1.08, r * 0.48, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Carved spherical boulder
+    ctx.fillStyle = '#6f685d';
+    ctx.strokeStyle = '#1b1714';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(x, y - 2, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Lower-right shadow crescent
+    ctx.fillStyle = '#48423a';
+    ctx.beginPath();
+    ctx.arc(x + 2, y + 1, r - 2.5, 0.15, Math.PI * 0.95);
+    ctx.fill();
+
+    // Sunlit upper-left rim
+    ctx.fillStyle = '#a8a093';
+    ctx.beginPath();
+    ctx.arc(x - 3, y - 5, r * 0.62, Math.PI * 0.95, Math.PI * 1.85);
+    ctx.fill();
+
+    // Weathered pixel stone chisel marks
+    ctx.fillStyle = '#3d3730';
+    ctx.fillRect(x - 6, y - 5, 3, 2);
+    ctx.fillRect(x + 3, y + 2, 4, 2);
+    ctx.fillRect(x - 2, y + 5, 2, 2);
+
+    // Forged black iron shackle ring bolted on top
+    ctx.strokeStyle = '#0c0c10';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(x, y - r + 4, 4.5, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#5e6573';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(x, y - r + 4, 4.5, Math.PI, Math.PI * 1.9);
+    ctx.stroke();
+  } else if (prop.kind === 'pillar') {
+    const r = prop.r || 22;
+    // Angled sunlit pillar shadow on sand
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+    ctx.beginPath();
+    ctx.ellipse(x + 22, y + 6, r * 1.65, r * 0.58, 0.18, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Stepped Roman plinth base
+    ctx.fillStyle = '#7c715e';
+    ctx.strokeStyle = '#1f1914';
+    ctx.lineWidth = 2;
+    ctx.fillRect(x - 22, y - 6, 44, 14);
+    ctx.strokeRect(x - 22, y - 6, 44, 14);
+    ctx.fillStyle = '#b4a892';
+    ctx.fillRect(x - 20, y - 6, 40, 4);
+
+    // Fluted marble column shaft
+    const shaftW = 30;
+    const shaftH = 56;
+    const sx = x - shaftW / 2;
+    const sy = y - 6 - shaftH;
+    ctx.fillStyle = '#b5aa94';
+    ctx.fillRect(sx, sy, shaftW, shaftH);
+    ctx.fillStyle = '#ded4be';
+    ctx.fillRect(sx + 2, sy, 10, shaftH);
+    ctx.fillStyle = '#8b806c';
+    ctx.fillRect(sx + 18, sy, 10, shaftH);
+    // Crisp fluted grooves
+    ctx.fillStyle = '#6c6252';
+    for (let fx = sx + 5; fx < sx + shaftW - 3; fx += 6) {
+      ctx.fillRect(fx, sy + 2, 1.5, shaftH - 4);
+    }
+    ctx.strokeStyle = '#221b16';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(sx, sy, shaftW, shaftH);
+
+    // Forged black iron shackle collar band & anchor ring where chains attach
+    const bandY = y - 20;
+    ctx.fillStyle = '#14151a';
+    ctx.fillRect(sx - 1, bandY, shaftW + 2, 7);
+    ctx.strokeStyle = '#08080b';
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(sx - 1, bandY, shaftW + 2, 7);
+    ctx.fillStyle = '#535a68';
+    ctx.fillRect(sx + 2, bandY + 1, shaftW - 6, 1.5);
+    // Front iron ring loop
+    ctx.strokeStyle = '#09090d';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(x, bandY + 4, 4.5, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#636b7a';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.arc(x, bandY + 4, 4.5, Math.PI, Math.PI * 1.9);
+    ctx.stroke();
+
+    // Weathered Corinthian column capital cap
+    ctx.fillStyle = '#cfc4ac';
+    ctx.fillRect(x - 19, sy - 10, 38, 11);
+    ctx.fillStyle = '#ece2cc';
+    ctx.fillRect(x - 19, sy - 10, 26, 4);
+    ctx.strokeStyle = '#221b16';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x - 19, sy - 10, 38, 11);
+  }
+  ctx.restore();
 }
 
 function drawCrowdAndBanners(ctx, time, favor, enemyColor) {

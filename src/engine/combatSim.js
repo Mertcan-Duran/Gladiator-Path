@@ -66,6 +66,8 @@ export class CombatSimulation {
     this.crowdFavor = this.ruleId === 'emperor_games' ? 65 : 50; // 0..100
     this.fireRingScale = 1.0;
     this.chains = [];
+    this.arenaProps = [];
+    this.chainMode = null;
     this.roarTriggered = false;
     this.bossSurgeTriggered = false;
     this.finished = false;
@@ -115,16 +117,14 @@ export class CombatSimulation {
     });
 
     if (this.ruleId === 'chained_pairs') {
-      for (let i = 0; i + 1 < pUnits.length; i += 2) {
-        this.chains.push({ aId: pUnits[i].id, bId: pUnits[i + 1].id, maxLen: 125, intact: true, team: 'player' });
-      }
-      for (let i = 0; i + 1 < eUnits.length; i += 2) {
-        this.chains.push({ aId: eUnits[i].id, bId: eUnits[i + 1].id, maxLen: 125, intact: true, team: 'enemy' });
-      }
+      this._setupIronChains(pUnits, eUnits);
     }
 
     const rLoc = getRuleLoc(this.ruleId, getLang());
     this.addLog(`${rLoc.icon} ${rLoc.name}: ${rLoc.shortDesc}`, 'crowd');
+    if (this.chainMode) {
+      this.addLog(`⛓️ ${t(`chainMode_${this.chainMode}`)}`, 'crowd');
+    }
     this.addLog(t('gatesRiseLog', { school: school.name }), 'crowd');
     audio.playHorn();
   }
@@ -433,6 +433,249 @@ export class CombatSimulation {
     this._resolveCollisions();
   }
 
+  _setupIronChains(pUnits, eUnits) {
+    const modes = ['stones', 'pillars', 'mixed', 'pairs'];
+    this.chainMode = modes[Math.floor(Math.random() * modes.length)];
+    let seq = 1;
+    const mkChain = (kind, aId, bId, propId, maxLen, hp, team) => ({
+      id: `chn_${seq++}`,
+      kind,
+      aId,
+      bId,
+      propId,
+      maxLen,
+      hp,
+      maxHp: hp,
+      intact: true,
+      flashTimer: 0,
+      team,
+    });
+    const mkStone = (u, teamSign) => {
+      const clamped = this._clampInsideArena(u.x - teamSign * 42, u.y + 10);
+      const stone = {
+        id: `prop_stone_${seq++}`,
+        kind: 'stone',
+        x: clamped.x,
+        y: clamped.y,
+        r: 15,
+        dragAccum: 0,
+      };
+      this.arenaProps.push(stone);
+      return stone;
+    };
+
+    if (this.chainMode === 'pairs') {
+      for (let i = 0; i + 1 < pUnits.length; i += 2) {
+        this.chains.push(mkChain('pair', pUnits[i].id, pUnits[i + 1].id, null, 125, 40, 'player'));
+      }
+      if (pUnits.length % 2 === 1) {
+        const lastP = pUnits[pUnits.length - 1];
+        const st = mkStone(lastP, 1);
+        this.chains.push(mkChain('stone', lastP.id, null, st.id, 95, 45, 'player'));
+      }
+      for (let i = 0; i + 1 < eUnits.length; i += 2) {
+        this.chains.push(mkChain('pair', eUnits[i].id, eUnits[i + 1].id, null, 125, 40, 'enemy'));
+      }
+      if (eUnits.length % 2 === 1) {
+        const lastE = eUnits[eUnits.length - 1];
+        const st = mkStone(lastE, -1);
+        this.chains.push(mkChain('stone', lastE.id, null, st.id, 95, 45, 'enemy'));
+      }
+    } else if (this.chainMode === 'stones') {
+      pUnits.forEach((u) => {
+        const st = mkStone(u, 1);
+        this.chains.push(mkChain('stone', u.id, null, st.id, 92, 46, 'player'));
+      });
+      eUnits.forEach((u) => {
+        const st = mkStone(u, -1);
+        this.chains.push(mkChain('stone', u.id, null, st.id, 92, 46, 'enemy'));
+      });
+    } else if (this.chainMode === 'pillars') {
+      const p0 = { id: 'prop_pillar_0', kind: 'pillar', x: ARENA_CX - 105, y: ARENA_CY, r: 22 };
+      const p1 = { id: 'prop_pillar_1', kind: 'pillar', x: ARENA_CX + 105, y: ARENA_CY, r: 22 };
+      this.arenaProps.push(p0, p1);
+      const maxLen = 205;
+      pUnits.forEach((u) => {
+        u.x = Math.max(u.x, p0.x - 165);
+        const dx = u.x - p0.x;
+        const dy = u.y - (p0.y - 16);
+        const dist = Math.hypot(dx, dy) || 1;
+        if (dist > maxLen * 0.85) {
+          u.x = p0.x + (dx / dist) * maxLen * 0.85;
+          u.y = (p0.y - 16) + (dy / dist) * maxLen * 0.85;
+        }
+        this.chains.push(mkChain('pillar', u.id, null, p0.id, maxLen, 54, 'player'));
+      });
+      eUnits.forEach((u) => {
+        u.x = Math.min(u.x, p1.x + 165);
+        const dx = u.x - p1.x;
+        const dy = u.y - (p1.y - 16);
+        const dist = Math.hypot(dx, dy) || 1;
+        if (dist > maxLen * 0.85) {
+          u.x = p1.x + (dx / dist) * maxLen * 0.85;
+          u.y = (p1.y - 16) + (dy / dist) * maxLen * 0.85;
+        }
+        this.chains.push(mkChain('pillar', u.id, null, p1.id, maxLen, 54, 'enemy'));
+      });
+    } else {
+      // mixed: 1 grand central marble pillar for point fighters + stone boulders for flankers
+      const centerPillar = { id: 'prop_pillar_center', kind: 'pillar', x: ARENA_CX, y: ARENA_CY, r: 24 };
+      this.arenaProps.push(centerPillar);
+      const pillarMax = 225;
+      pUnits.forEach((u, idx) => {
+        if (idx === 0) {
+          u.x = Math.max(u.x, centerPillar.x - 185);
+          this.chains.push(mkChain('pillar', u.id, null, centerPillar.id, pillarMax, 56, 'player'));
+        } else {
+          const st = mkStone(u, 1);
+          this.chains.push(mkChain('stone', u.id, null, st.id, 92, 46, 'player'));
+        }
+      });
+      eUnits.forEach((u, idx) => {
+        if (idx === 0) {
+          u.x = Math.min(u.x, centerPillar.x + 185);
+          this.chains.push(mkChain('pillar', u.id, null, centerPillar.id, pillarMax, 56, 'enemy'));
+        } else {
+          const st = mkStone(u, -1);
+          this.chains.push(mkChain('stone', u.id, null, st.id, 92, 46, 'enemy'));
+        }
+      });
+    }
+  }
+
+  getChainEndpoints(c) {
+    if (!c || !c.intact) return null;
+    const unitA = this.units.find((u) => u.id === c.aId && u.state === 'alive');
+    if (!unitA) return null;
+    if (c.kind === 'pair') {
+      const unitB = this.units.find((u) => u.id === c.bId && u.state === 'alive');
+      if (!unitB) return null;
+      return { ax: unitA.x, ay: unitA.y - 4, bx: unitB.x, by: unitB.y - 4, unitA, unitB, prop: null };
+    }
+    const prop = this.arenaProps.find((p) => p.id === c.propId);
+    if (!prop) return null;
+    const by = prop.kind === 'pillar' ? prop.y - 16 : prop.y;
+    return { ax: unitA.x, ay: unitA.y - 4, bx: prop.x, by, unitA, unitB: null, prop };
+  }
+
+  getUnitIntactChains(unitId) {
+    return this.chains.filter((c) => c.intact && (c.aId === unitId || c.bId === unitId));
+  }
+
+  orderBreakChain(unitIds, chainId = null) {
+    if (this.finished) return { ok: false, reason: 'Battle ended' };
+    const actors = this.units.filter((u) => unitIds.includes(u.id) && u.team === 'player' && u.state === 'alive');
+    if (!actors.length) return { ok: false, reason: 'No living gladiator selected' };
+
+    let assigned = 0;
+    for (const u of actors) {
+      let c = chainId ? this.chains.find((ch) => ch.id === chainId && ch.intact) : null;
+      if (!c) {
+        c = this.chains.find((ch) => ch.intact && (ch.aId === u.id || ch.bId === u.id))
+          || this.chains.find((ch) => ch.intact && ch.team === 'player')
+          || this.chains.find((ch) => ch.intact)
+          || null;
+      }
+      if (!c) continue;
+      assigned += 1;
+      u.order = {
+        command: 'break_chain',
+        targetChainId: c.id,
+        timer: 6.5,
+        defying: false,
+      };
+      u.speechBubble = { text: getCommandLabel('break_chain'), color: '#f2c96d', timer: 1.8 };
+    }
+    if (assigned > 0) {
+      audio.playShout(true);
+      this.addLog(`⛓️ ${actors[0].source.name}: ${getCommandLabel('break_chain')}`, 'obey');
+      return { ok: true };
+    }
+    return { ok: false, reason: 'No intact chain' };
+  }
+
+  _damageChain(c, dmg, attacker, hitX, hitY) {
+    if (!c || !c.intact) return;
+    const mult = attacker?.source?.weapon?.archetype === 'heavy_axe' ? 1.45 : 1.0;
+    const finalDmg = Math.max(4, Math.round(dmg * mult));
+    c.hp = Math.max(0, c.hp - finalDmg);
+    c.flashTimer = 0.16;
+    this._spawnSparks(hitX, hitY, 8);
+    audio.playChainStrike();
+    this.floatingNumbers.push({
+      x: hitX,
+      y: hitY - 12,
+      text: `-${finalDmg}`,
+      color: '#d8dee6',
+      vy: -24,
+      timer: 0.65,
+      maxTimer: 0.65,
+    });
+
+    if (c.hp <= 0) {
+      c.intact = false;
+      audio.playChainBreak();
+      this._spawnSparks(hitX, hitY, 14);
+      this.impactRings.push({ x: hitX, y: hitY, r: 6, maxR: 38, color: '#f2c96d', timer: 0.28, maxTimer: 0.28 });
+      this._triggerImpactFeel(3.2, 0.14, 0);
+      for (let i = 0; i < 10; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 65 + Math.random() * 120;
+        const timer = 0.55 + Math.random() * 0.35;
+        this.particles.push({
+          kind: 'chain_shard',
+          x: hitX,
+          y: hitY,
+          px: hitX,
+          py: hitY,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd * 0.6 - (55 + Math.random() * 65),
+          groundY: hitY + 12 + Math.random() * 12,
+          rot: Math.random() * Math.PI,
+          vRot: (Math.random() - 0.5) * 18,
+          size: 3 + Math.random() * 2,
+          timer,
+          maxTimer: timer,
+        });
+      }
+      this.floatingNumbers.push({
+        x: hitX,
+        y: hitY - 30,
+        text: t('floatChainBroken'),
+        color: '#ffd76a',
+        isCrit: true,
+        vy: -32,
+        timer: 1.15,
+        maxTimer: 1.15,
+      });
+      this.addLog(`⛓️ ${t('chainBrokenLog', { name: attacker?.source?.name || 'Gladiator' })}`, 'crowd');
+      this.crowdFavor = Math.min(100, this.crowdFavor + 3);
+      for (const u of this.units) {
+        if (u.order?.command === 'break_chain' && u.order?.targetChainId === c.id) {
+          u.order = null;
+        }
+      }
+    }
+  }
+
+  _checkCollateralChainHits(hitX, hitY, attacker, baseDmg) {
+    if (!this.chains.length) return;
+    const hitRadius = attacker?.source?.weapon?.archetype === 'heavy_axe' ? 38 : 26;
+    for (const c of this.chains) {
+      if (!c.intact) continue;
+      const ep = this.getChainEndpoints(c);
+      if (!ep) continue;
+      const vx = ep.bx - ep.ax;
+      const vy = ep.by - ep.ay;
+      const len2 = vx * vx + vy * vy;
+      const proj = len2 > 0.001 ? Math.max(0, Math.min(1, ((hitX - ep.ax) * vx + (hitY - ep.ay) * vy) / len2)) : 0;
+      const d = Math.hypot(hitX - (ep.ax + vx * proj), hitY - (ep.ay + vy * proj));
+      if (d <= hitRadius) {
+        this._damageChain(c, baseDmg * 0.52, attacker, ep.ax + vx * proj, ep.ay + vy * proj);
+      }
+    }
+  }
+
   _clampInsideArena(x, y) {
     const nx = (x - ARENA_CX) / (ARENA_RX - 24);
     const ny = (y - ARENA_CY) / (ARENA_RY - 22);
@@ -454,6 +697,8 @@ export class CombatSimulation {
   _canDodgeRoll(u, forceImpale = false) {
     const cfg = this._getRollConfig(u);
     if (!cfg || forceImpale) return false;
+    const anchored = this.chains.some((c) => c.intact && c.aId === u.id && (c.kind === 'stone' || c.kind === 'pillar'));
+    if (anchored) return false;
     return (
       u.state === 'alive'
       && u.rollTimer <= 0
@@ -741,7 +986,52 @@ export class CombatSimulation {
     const nearestDist = nearestFoe ? Math.hypot(nearestFoe.x - u.x, nearestFoe.y - u.y) : 999;
     u.isGuarding = (cmd === 'defend' || cmd === 'hold' || (cmd === 'retreat' && ovalDist > 0.78 && nearestDist < 78));
 
-    if (cmd === 'retreat') {
+    // Stone drag speed penalty when pulling a boulder taut
+    const stoneChain = this.chains.find((c) => c.intact && c.kind === 'stone' && c.aId === u.id);
+    if (stoneChain) {
+      const ep = this.getChainEndpoints(stoneChain);
+      if (ep && Math.hypot(ep.bx - ep.ax, ep.by - ep.ay) >= stoneChain.maxLen * 0.86) {
+        moveSpeed *= 0.78;
+      }
+    }
+
+    if (cmd === 'break_chain') {
+      const c = this.chains.find((ch) => ch.intact && ch.id === u.order?.targetChainId)
+        || this.chains.find((ch) => ch.intact && (ch.aId === u.id || ch.bId === u.id));
+      const ep = c ? this.getChainEndpoints(c) : null;
+      if (!c || !ep) {
+        u.order = null;
+      } else {
+        const ptX = c.kind === 'pair' ? (ep.ax + ep.bx) * 0.5 : (ep.ax * 0.55 + ep.bx * 0.45);
+        const ptY = c.kind === 'pair' ? (ep.ay + ep.by) * 0.5 : (ep.ay * 0.55 + ep.by * 0.45);
+        const cDist = Math.hypot(ptX - u.x, ptY - u.y);
+        u.facing = Math.atan2(ptY - u.y, ptX - u.x);
+        if (cDist > u.source.weapon.range + 16) {
+          goalX = ptX;
+          goalY = ptY;
+        } else if (u.attackCooldown <= 0 && u.stamina >= u.source.weapon.staminaCost * 0.5) {
+          const w = u.source.weapon;
+          u.attackCooldown = 1 / Math.max(0.45, u.derived.attackSpeed);
+          u.stamina = Math.max(0, u.stamina - w.staminaCost * 0.65);
+          u.animState = 'strike';
+          u.animTimer = 0.34;
+          u.animMaxTimer = 0.34;
+          u.strikeHand = 0;
+          this.slashArcs.push({
+            x: u.x + Math.cos(u.facing) * 16,
+            y: u.y - 12 + Math.sin(u.facing) * 10,
+            angle: u.facing,
+            radius: w.range * 0.85,
+            color: '#ffd76a',
+            style: w.archetype === 'spear' ? 'spear_thrust' : w.archetype === 'trident_net' ? 'trident_stab' : w.archetype === 'heavy_axe' ? 'axe_cleave' : 'gladius_cut',
+            hand: 0,
+            timer: 0.28,
+            maxTimer: 0.28,
+          });
+          this._damageChain(c, u.derived.damage * 0.95, u, ptX, ptY);
+        }
+      }
+    } else if (cmd === 'retreat') {
       if (ovalDist > 0.78 && nearestDist < 78) {
         // Cornered against the stone podium wall — raise guard and fight back instead of sliding infinitely
         u.facing = Math.atan2(nearestFoe.y - u.y, nearestFoe.x - u.x);
@@ -832,6 +1122,38 @@ export class CombatSimulation {
       }
       if (dist <= u.source.weapon.range + 6) {
         wantsAttack = true;
+      } else if ((!u.order || cmd === 'attack' || cmd === 'focus' || cmd === 'finish') && u.attackCooldown <= 0 && u.stamina >= u.source.weapon.staminaCost * 0.6) {
+        // Autonomous tactical chain-breaking when tethered out of range of target
+        const anchorChain = this.chains.find((c) => c.intact && c.aId === u.id && (c.kind === 'pillar' || c.kind === 'stone'));
+        const ep = anchorChain ? this.getChainEndpoints(anchorChain) : null;
+        if (ep) {
+          const cLen = Math.hypot(ep.bx - ep.ax, ep.by - ep.ay);
+          const shouldBreakPillar = anchorChain.kind === 'pillar' && cLen >= anchorChain.maxLen * 0.90;
+          const shouldBreakStone = anchorChain.kind === 'stone' && cLen >= anchorChain.maxLen * 0.86 && Math.random() < dt * 0.85;
+          if (shouldBreakPillar || shouldBreakStone) {
+            const ptX = ep.ax * 0.55 + ep.bx * 0.45;
+            const ptY = ep.ay * 0.55 + ep.by * 0.45;
+            const w = u.source.weapon;
+            u.facing = Math.atan2(ptY - u.y, ptX - u.x);
+            u.attackCooldown = 1 / Math.max(0.45, u.derived.attackSpeed);
+            u.stamina = Math.max(0, u.stamina - w.staminaCost * 0.65);
+            u.animState = 'strike';
+            u.animTimer = 0.34;
+            u.animMaxTimer = 0.34;
+            this.slashArcs.push({
+              x: u.x + Math.cos(u.facing) * 16,
+              y: u.y - 12 + Math.sin(u.facing) * 10,
+              angle: u.facing,
+              radius: w.range * 0.85,
+              color: '#ffd76a',
+              style: w.archetype === 'heavy_axe' ? 'axe_cleave' : 'gladius_cut',
+              hand: 0,
+              timer: 0.28,
+              maxTimer: 0.28,
+            });
+            this._damageChain(anchorChain, u.derived.damage * 0.95, u, ptX, ptY);
+          }
+        }
       }
     }
 
@@ -996,6 +1318,12 @@ export class CombatSimulation {
           dmgMult: foe.id === defender.id ? 1.0 : 0.78,
         });
       });
+      this._checkCollateralChainHits(
+        attacker.x + Math.cos(attacker.facing) * (w.range * 0.55),
+        attacker.y - 8 + Math.sin(attacker.facing) * (w.range * 0.55),
+        attacker,
+        attacker.derived.damage
+      );
       return;
     }
 
@@ -1061,6 +1389,12 @@ export class CombatSimulation {
     this.slashArcs.push(slashObj);
 
     this._resolveHit(attacker, defender, cmd, { slashObj, isOffhand, dmgMult, forceImpale });
+    this._checkCollateralChainHits(
+      (attacker.x + defender.x) * 0.5,
+      (attacker.y + defender.y) * 0.5 - 6,
+      attacker,
+      attacker.derived.damage * dmgMult
+    );
   }
 
   _resolveHit(attacker, defender, cmd, { slashObj = null, isOffhand = false, dmgMult = 1.0, forceImpale = false } = {}) {
@@ -1125,7 +1459,7 @@ export class CombatSimulation {
     if (shieldWallBuddy) blockChance += 15;
 
     if (this.ruleId === 'chained_pairs') {
-      const chain = this.chains.find((c) => c.intact && (c.aId === defender.id || c.bId === defender.id));
+      const chain = this.chains.find((c) => c.intact && c.kind === 'pair' && (c.aId === defender.id || c.bId === defender.id));
       if (chain) {
         const partnerId = chain.aId === defender.id ? chain.bId : chain.aId;
         const partner = this.units.find((u) => u.id === partnerId && u.state === 'alive');
@@ -1367,6 +1701,7 @@ export class CombatSimulation {
         if (c.intact && (c.aId === defender.id || c.bId === defender.id)) {
           c.intact = false;
           this._spawnSparks(defender.x, defender.y - 8, 10);
+          audio.playChainBreak();
         }
       });
     }
@@ -1429,6 +1764,9 @@ export class CombatSimulation {
   }
 
   _updateEffects(dt) {
+    for (const c of this.chains) {
+      if (c.flashTimer > 0) c.flashTimer = Math.max(0, c.flashTimer - dt);
+    }
     for (const b of this.bloodDecals) {
       if (!b.growing) continue;
       const rate = Math.min(1, dt * 1.4);
@@ -1475,6 +1813,17 @@ export class CombatSimulation {
         p.vy += (p.gravity || 240) * dt;
         const drag = Math.pow(0.18, dt);
         p.vx *= drag;
+      } else if (p.kind === 'chain_shard') {
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.vy += 320 * dt;
+        p.vx *= Math.pow(0.25, dt);
+        p.rot += (p.vRot || 8) * dt;
+        if (p.y >= p.groundY && p.vy > 0) {
+          p.y = p.groundY;
+          p.vy = -Math.abs(p.vy) * 0.35;
+          p.vx *= 0.6;
+        }
       } else if (p.kind === 'dust') {
         p.x += p.vx * dt;
         p.y += p.vy * dt;
@@ -1665,25 +2014,104 @@ export class CombatSimulation {
       }
     }
 
-    // Enforce Iron Chains tether distance between chained teammates
+    // Solid Pillar & Stone boulder obstacle separation
+    if (this.arenaProps.length) {
+      for (const prop of this.arenaProps) {
+        const minDist = prop.r + 14;
+        for (const u of alive) {
+          const dx = u.x - prop.x;
+          const dy = u.y - prop.y;
+          const dist = Math.hypot(dx, dy) || 0.1;
+          if (dist < minDist) {
+            const push = minDist - dist;
+            if (prop.kind === 'pillar') {
+              u.x += (dx / dist) * push;
+              u.y += (dy / dist) * push;
+            } else {
+              u.x += (dx / dist) * push * 0.75;
+              u.y += (dy / dist) * push * 0.75;
+              prop.x -= (dx / dist) * push * 0.25;
+              prop.y -= (dy / dist) * push * 0.25;
+              const clampedProp = this._clampInsideArena(prop.x, prop.y);
+              prop.x = clampedProp.x;
+              prop.y = clampedProp.y;
+            }
+          }
+        }
+      }
+    }
+
+    // Enforce Iron Chains tether constraints (pair, stone boulder drag, center pillar)
     if (this.chains.length) {
       for (const c of this.chains) {
         if (!c.intact) continue;
         const a = this.units.find((u) => u.id === c.aId && u.state === 'alive');
-        const b = this.units.find((u) => u.id === c.bId && u.state === 'alive');
-        if (!a || !b) {
+        if (!a) {
           c.intact = false;
           continue;
         }
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
-        const dist = Math.hypot(dx, dy) || 0.1;
-        if (dist > c.maxLen) {
-          const pull = (dist - c.maxLen) * 0.5;
-          a.x += (dx / dist) * pull;
-          a.y += (dy / dist) * pull;
-          b.x -= (dx / dist) * pull;
-          b.y -= (dy / dist) * pull;
+        if (c.kind === 'pair') {
+          const b = this.units.find((u) => u.id === c.bId && u.state === 'alive');
+          if (!b) {
+            c.intact = false;
+            continue;
+          }
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const dist = Math.hypot(dx, dy) || 0.1;
+          if (dist > c.maxLen) {
+            const pull = (dist - c.maxLen) * 0.5;
+            a.x += (dx / dist) * pull;
+            a.y += (dy / dist) * pull;
+            b.x -= (dx / dist) * pull;
+            b.y -= (dy / dist) * pull;
+          }
+        } else if (c.kind === 'stone') {
+          const prop = this.arenaProps.find((p) => p.id === c.propId);
+          if (!prop) continue;
+          const dx = prop.x - a.x;
+          const dy = prop.y - a.y;
+          const dist = Math.hypot(dx, dy) || 0.1;
+          if (dist > c.maxLen) {
+            const excess = dist - c.maxLen;
+            a.x += (dx / dist) * excess * 0.58;
+            a.y += (dy / dist) * excess * 0.58;
+            const prevPx = prop.x;
+            const prevPy = prop.y;
+            const nextProp = this._clampInsideArena(
+              prop.x - (dx / dist) * excess * 0.42,
+              prop.y - (dy / dist) * excess * 0.42
+            );
+            prop.x = nextProp.x;
+            prop.y = nextProp.y;
+            prop.dragAccum = (prop.dragAccum || 0) + Math.hypot(prop.x - prevPx, prop.y - prevPy);
+            if (prop.dragAccum >= 8) {
+              prop.dragAccum = 0;
+              this.particles.push({
+                kind: 'dust',
+                x: prop.x + (Math.random() - 0.5) * 6,
+                y: prop.y + 8,
+                vx: (Math.random() - 0.5) * 18,
+                vy: -12 - Math.random() * 10,
+                color: '#caa66c',
+                size: 3.2,
+                timer: 0.35,
+                maxTimer: 0.35,
+              });
+            }
+          }
+        } else if (c.kind === 'pillar') {
+          const prop = this.arenaProps.find((p) => p.id === c.propId);
+          if (!prop) continue;
+          const axY = prop.y - 16;
+          const dx = prop.x - a.x;
+          const dy = axY - a.y;
+          const dist = Math.hypot(dx, dy) || 0.1;
+          if (dist > c.maxLen) {
+            const excess = dist - c.maxLen;
+            a.x += (dx / dist) * excess;
+            a.y += (dy / dist) * excess;
+          }
         }
       }
     }

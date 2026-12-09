@@ -4,7 +4,7 @@
  */
 import { TRAITS } from '../data/traits.js';
 import { getRelationshipInfo } from './gladiator.js';
-import { t, getTraitLoc, getRelLoc } from '../data/i18n.js';
+import { t, getLang, getTraitLoc, getRelLoc } from '../data/i18n.js';
 
 export const COMMANDS = [
   { id: 'attack', key: '1', label: 'ATTACK!', short: 'Charge & strike aggressively' },
@@ -17,6 +17,7 @@ export const COMMANDS = [
 ];
 
 export function getCommandLabel(cmdId) {
+  if (cmdId === 'break_chain') return getLang() === 'tr' ? 'ZİNCİRİ KIR' : 'BREAK CHAIN';
   return t(`cmd_${cmdId}`);
 }
 

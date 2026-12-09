@@ -133,6 +133,51 @@ class SoundEngine {
     this._noiseBurst(0.22, 2400, 0.08);
   }
 
+  playChainStrike() {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(920, now);
+    osc.frequency.exponentialRampToValueAtTime(420, now + 0.09);
+    gain.gain.setValueAtTime(0.085, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.1);
+    this._noiseBurst(0.055, 2800, 0.06);
+  }
+
+  playChainBreak() {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const snap = ctx.createOscillator();
+    const sGain = ctx.createGain();
+    snap.type = 'sawtooth';
+    snap.frequency.setValueAtTime(640, now);
+    snap.frequency.exponentialRampToValueAtTime(110, now + 0.22);
+    sGain.gain.setValueAtTime(0.11, now);
+    sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.23);
+    snap.connect(sGain).connect(ctx.destination);
+    snap.start(now);
+    snap.stop(now + 0.24);
+
+    const ring = ctx.createOscillator();
+    const rGain = ctx.createGain();
+    ring.type = 'triangle';
+    ring.frequency.setValueAtTime(1280, now);
+    ring.frequency.exponentialRampToValueAtTime(680, now + 0.18);
+    rGain.gain.setValueAtTime(0.075, now);
+    rGain.gain.exponentialRampToValueAtTime(0.001, now + 0.185);
+    ring.connect(rGain).connect(ctx.destination);
+    ring.start(now);
+    ring.stop(now + 0.19);
+    this._noiseBurst(0.18, 2200, 0.10);
+  }
+
   playDodgeRoll() {
     const ctx = this.ensureCtx();
     if (!ctx) return;

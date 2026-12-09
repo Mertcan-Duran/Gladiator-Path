@@ -188,6 +188,7 @@ function startLiveBattle(root, state, node, playerTeam, encounter, actions) {
   let targetAllyId = playerTeam[0]?.id || null;
   let pendingTargetCommand = null;
   let hoverUnitId = null;
+  let hoverChainId = null;
   let aftermathShown = false;
 
   root.innerHTML = `
@@ -299,11 +300,15 @@ function startLiveBattle(root, state, node, playerTeam, encounter, actions) {
     shoutCdEl.textContent = sim.shoutCooldown > 0
       ? t('voiceCd', { sec: sim.shoutCooldown.toFixed(1) })
       : t('voiceReady');
+    const hasIntactChain = sim.ruleId === 'chained_pairs'
+      && activeSel.some((id) => sim.getUnitIntactChains(id).length > 0);
     targetHintEl.textContent = pendingTargetCommand === 'focus'
       ? t('clickEnemyHint')
       : pendingTargetCommand === 'protect'
         ? t('clickAllyHint')
-        : '';
+        : hasIntactChain
+          ? t('clickChainHint')
+          : '';
 
     const btnAll = root.querySelector('#btn-select-all');
     if (btnAll) btnAll.className = `btn btn-sm ${allSelected ? 'btn-gold' : ''}`;
@@ -353,6 +358,10 @@ function startLiveBattle(root, state, node, playerTeam, encounter, actions) {
       });
     });
 
+    const breakBtnHtml = hasIntactChain
+      ? `<button class="cmd-btn" data-cmd="break_chain" style="border-color:var(--gold);background:rgba(216,167,74,0.14)"><span><strong>${t('breakChainBtn')}</strong></span></button>`
+      : '';
+
     cmdGridEl.innerHTML = COMMANDS.map((c) => {
       let chanceBadge = '';
       if (primaryUnit) {
@@ -368,11 +377,16 @@ function startLiveBattle(root, state, node, playerTeam, encounter, actions) {
           ${chanceBadge}
         </button>
       `;
-    }).join('');
+    }).join('') + breakBtnHtml;
 
     cmdGridEl.querySelectorAll('.cmd-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         const cmdId = btn.dataset.cmd;
+        if (cmdId === 'break_chain') {
+          sim.orderBreakChain(getActiveSelection());
+          updateHudDom();
+          return;
+        }
         if (cmdId === 'focus' && sim.getLiving('enemy').length > 1) {
           pendingTargetCommand = pendingTargetCommand === 'focus' ? null : 'focus';
           updateHudDom();
@@ -422,16 +436,65 @@ function startLiveBattle(root, state, node, playerTeam, encounter, actions) {
     };
   };
 
+  const findChainAtPoint = (pt) => {
+    if (!sim.chains || !sim.chains.length) return null;
+    let best = null;
+    let bestDist = 18;
+    for (const c of sim.chains) {
+      if (!c.intact) continue;
+      const ep = sim.getChainEndpoints(c);
+      if (!ep) continue;
+      const dist = Math.hypot(ep.bx - ep.ax, ep.by - ep.ay);
+      const sag = Math.max(1.5, (1 - Math.min(1, dist / Math.max(1, c.maxLen))) * 22);
+      const midX = (ep.ax + ep.bx) * 0.5;
+      const midY = (ep.ay + ep.by) * 0.5 + sag;
+      for (let i = 0; i < 4; i++) {
+        const t0 = i / 4;
+        const t1 = (i + 1) / 4;
+        const u0 = 1 - t0;
+        const u1 = 1 - t1;
+        const sx = u0 * u0 * ep.ax + 2 * u0 * t0 * midX + t0 * t0 * ep.bx;
+        const sy = u0 * u0 * ep.ay + 2 * u0 * t0 * midY + t0 * t0 * ep.by;
+        const ex = u1 * u1 * ep.ax + 2 * u1 * t1 * midX + t1 * t1 * ep.bx;
+        const ey = u1 * u1 * ep.ay + 2 * u1 * t1 * midY + t1 * t1 * ep.by;
+        const vx = ex - sx;
+        const vy = ey - sy;
+        const len2 = vx * vx + vy * vy;
+        const proj = len2 > 0.001 ? Math.max(0, Math.min(1, ((pt.x - sx) * vx + (pt.y - sy) * vy) / len2)) : 0;
+        const d = Math.hypot(pt.x - (sx + vx * proj), pt.y - (sy + vy * proj));
+        if (d < bestDist) {
+          bestDist = d;
+          best = c;
+        }
+      }
+    }
+    return best;
+  };
+
   canvas.addEventListener('mousemove', (ev) => {
     const pt = getArenaCoords(ev);
     const hit = sim.units.find((u) => u.state === 'alive' && Math.hypot(u.x - pt.x, u.y - pt.y) < 26);
     hoverUnitId = hit ? hit.id : null;
+    if (!hoverUnitId) {
+      const hitChain = findChainAtPoint(pt);
+      hoverChainId = hitChain ? hitChain.id : null;
+    } else {
+      hoverChainId = null;
+    }
+    canvas.style.cursor = (hoverUnitId || hoverChainId) ? 'pointer' : 'default';
   });
 
   canvas.addEventListener('click', (ev) => {
     const pt = getArenaCoords(ev);
     const hit = sim.units.find((u) => u.state === 'alive' && Math.hypot(u.x - pt.x, u.y - pt.y) < 30);
-    if (!hit) return;
+    if (!hit) {
+      const hitChain = findChainAtPoint(pt);
+      if (hitChain) {
+        sim.orderBreakChain(getActiveSelection(), hitChain.id);
+        updateHudDom();
+      }
+      return;
+    }
     if (hit.team === 'player') {
       if (pendingTargetCommand === 'protect') {
         targetAllyId = hit.id;
@@ -500,6 +563,7 @@ function startLiveBattle(root, state, node, playerTeam, encounter, actions) {
     renderArena(canvas, sim, {
       selectedUnitIds: getActiveSelection(),
       hoverUnitId,
+      hoverChainId,
       targetEnemyId,
       targetMode: pendingTargetCommand,
     });
