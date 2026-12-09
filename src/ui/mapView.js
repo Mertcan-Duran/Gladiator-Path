@@ -4,7 +4,8 @@
 import { NODE_META, getReachableNodeIds } from '../engine/mapGen.js';
 import { ENEMY_SCHOOLS, BOSS_ENCOUNTERS } from '../data/names.js';
 import { audio } from '../engine/audio.js';
-import { t, getNodeMetaLoc, getSchoolLoc } from '../data/i18n.js';
+import { t, getLang, getNodeMetaLoc, getSchoolLoc } from '../data/i18n.js';
+import { pickRandomRule, getRuleLoc } from '../data/rules.js';
 
 export function renderMapView(root, state, actions) {
   const map = state.map;
@@ -111,7 +112,18 @@ export function renderMapView(root, state, actions) {
         }
       }
 
-      const displayTitle = (node.type === 'arena' || node.type === 'elite' || node.type === 'boss' || node.isMidBoss)
+      const isBattle = node.type === 'arena' || node.type === 'elite' || node.type === 'boss';
+      let ruleHtml = '';
+      if (isBattle) {
+        if (!node.ruleId) node.ruleId = pickRandomRule(node.type, node.tier);
+        const rLoc = getRuleLoc(node.ruleId, getLang());
+        ruleHtml = `<div class="panel" data-tip="rule_${rLoc.id}" style="padding:7px 9px;border-left:3px solid var(--gold);font-size:0.78rem">
+          <strong class="gold-text">${rLoc.icon} ${rLoc.name}</strong>
+          <div class="muted" style="font-size:0.74rem;margin-top:2px">${rLoc.shortDesc}</div>
+        </div>`;
+      }
+
+      const displayTitle = isBattle || node.isMidBoss
         ? node.title
         : metaLoc.label;
 
@@ -125,6 +137,7 @@ export function renderMapView(root, state, actions) {
         </div>
         <p style="font-size:0.82rem;line-height:1.4">${metaLoc.desc}</p>
         ${schoolInfo}
+        ${ruleHtml}
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
           <span class="badge ${node.danger >= 4 ? 'badge-danger' : node.danger >= 2 ? 'badge-warn' : 'badge-good'}">
             ${t('dangerLabel')}: ${node.danger === 0 ? t('safeLabel') : '💀'.repeat(node.danger)}

@@ -9,7 +9,8 @@ import { CombatSimulation, ARENA_W, ARENA_H } from '../engine/combatSim.js';
 import { renderArena } from '../engine/arenaRenderer.js';
 import { COMMANDS, getCommandLabel } from '../engine/obedience.js';
 import { audio } from '../engine/audio.js';
-import { t, getTraitLoc, getSchoolLoc, getItemName } from '../data/i18n.js';
+import { t, getLang, getTraitLoc, getSchoolLoc, getItemName } from '../data/i18n.js';
+import { pickRandomRule, getRuleLoc } from '../data/rules.js';
 
 let rafId = null;
 let keyHandler = null;
@@ -63,6 +64,8 @@ function buildEnemyTeam(node) {
 
 export function renderCombatView(root, state, node, actions) {
   destroyCombatView();
+  if (!node.ruleId) node.ruleId = pickRandomRule(node.type, node.tier);
+  const ruleLoc = getRuleLoc(node.ruleId, getLang());
   const encounter = buildEnemyTeam(node);
   const aliveRoster = state.gladiators.filter((g) => g.alive);
   if (!aliveRoster.length) {
@@ -85,6 +88,16 @@ export function renderCombatView(root, state, node, actions) {
 
         <p style="font-size:0.88rem;color:var(--parchment)">${encounter.school.doctrine}</p>
 
+        <div class="panel" data-tip="rule_${ruleLoc.id}" style="padding:10px 12px;border-left:4px solid var(--gold);background:rgba(130, 88, 22, 0.18)">
+          <div style="display:flex;align-items:center;gap:8px">
+            <span style="font-size:1.25rem">${ruleLoc.icon}</span>
+            <div>
+              <div class="muted" style="font-size:0.7rem;text-transform:uppercase;letter-spacing:0.06em">${t('ruleBannerTitle')}</div>
+              <strong class="gold-text">${ruleLoc.name}</strong> — <span style="font-size:0.84rem">${ruleLoc.detail}</span>
+            </div>
+          </div>
+        </div>
+
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
           <div class="panel" style="padding:12px">
             <h4 style="margin-bottom:8px">${t('selectSquad', { count: deployedIds.length })}</h4>
@@ -96,7 +109,7 @@ export function renderCombatView(root, state, node, actions) {
                     <span style="display:flex;align-items:center;gap:8px">
                       <input type="checkbox" class="deploy-chk" value="${g.id}" ${checked ? 'checked' : ''} />
                       <span>
-                        <strong>${g.name}</strong> <span class="muted" style="font-size:0.75rem">(${g.weapon.classLabel})</span>
+                        <strong>${g.name}</strong> <span class="muted" data-tip="class_${g.weapon.archetype}" style="font-size:0.75rem">(${g.weapon.classLabel})</span>
                         <div class="muted" style="font-size:0.72rem">${g.traits.map((tid) => `<span data-tip="trait_${tid}">${getTraitLoc(TRAITS[tid]).name}</span>`).join(' / ')}</div>
                       </span>
                     </span>
@@ -117,8 +130,8 @@ export function renderCombatView(root, state, node, actions) {
                 <div class="panel" style="padding:8px;display:flex;justify-content:space-between;align-items:center">
                   <div>
                     <strong class="${e.isBoss ? 'gold-text' : 'crimson-text'}">${e.isBoss ? '👑 ' : ''}${e.name}</strong>
-                    <span class="muted" style="font-size:0.74rem">(${e.weapon.classLabel})</span>
-                    <div class="muted" style="font-size:0.72rem">${e.traits.map((tid) => `<span data-tip="trait_${tid}">${getTraitLoc(TRAITS[tid]).name}</span>`).join(' / ')} · ${e.armor.armorClass.toUpperCase()}</div>
+                    <span class="muted" data-tip="class_${e.weapon.archetype}" style="font-size:0.74rem">(${e.weapon.classLabel})</span>
+                    <div class="muted" style="font-size:0.72rem">${e.traits.map((tid) => `<span data-tip="trait_${tid}">${getTraitLoc(TRAITS[tid]).name}</span>`).join(' / ')} · <span data-tip="armor_${e.armor.armorClass}">${e.armor.armorClass.toUpperCase()}</span></div>
                   </div>
                   <span style="font-size:0.76rem">${e.maxHp} HP</span>
                 </div>
@@ -156,10 +169,12 @@ function startLiveBattle(root, state, node, playerTeam, encounter, actions) {
     playerTeam,
     enemyTeam: encounter.team,
     school: encounter.school,
+    ruleId: node.ruleId,
     isBoss: encounter.isBoss,
     isFinalBoss: encounter.isFinalBoss,
   });
   activeSim = sim;
+  const ruleLoc = getRuleLoc(sim.ruleId, getLang());
 
   let selectedIds = [playerTeam[0].id];
   let allSelected = false;
@@ -172,9 +187,10 @@ function startLiveBattle(root, state, node, playerTeam, encounter, actions) {
   root.innerHTML = `
     <div class="combat-shell">
       <div class="panel panel-bronze combat-topbar">
-        <div style="display:flex;align-items:center;gap:10px">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
           <strong class="roman-title" style="font-size:0.95rem">${encounter.school.name}</strong>
           <span class="badge" id="combat-alive-badge">${playerTeam.length} vs ${encounter.team.length}</span>
+          <span class="badge badge-gold" data-tip="rule_${ruleLoc.id}">${ruleLoc.icon} ${ruleLoc.name}</span>
         </div>
 
         <div class="favor-meter" data-tip="tip_favor">
@@ -267,7 +283,11 @@ function startLiveBattle(root, state, node, playerTeam, encounter, actions) {
     const activeSel = getActiveSelection();
     const primaryUnit = livingP.find((u) => u.id === activeSel[0]) || livingP[0] || null;
 
-    aliveBadgeEl.textContent = `${livingP.length} vs ${livingE.length}`;
+    const activePCount = sim.units.filter((u) => u.team === 'player' && (u.state === 'alive' || u.state === 'waiting')).length;
+    const activeECount = sim.units.filter((u) => u.team === 'enemy' && (u.state === 'alive' || u.state === 'waiting')).length;
+    aliveBadgeEl.textContent = sim.ruleId === 'duel_gauntlet'
+      ? `${livingP.length}(+${activePCount - livingP.length}) vs ${livingE.length}(+${activeECount - livingE.length})`
+      : `${livingP.length} vs ${livingE.length}`;
     favorFillEl.style.width = `${Math.round(sim.crowdFavor)}%`;
     favorValEl.textContent = `${Math.round(sim.crowdFavor)}`;
     shoutCdEl.textContent = sim.shoutCooldown > 0
@@ -288,7 +308,11 @@ function startLiveBattle(root, state, node, playerTeam, encounter, actions) {
       const isSel = activeSel.includes(u.id);
       const hpPct = Math.max(0, Math.round((u.hp / u.maxHp) * 100));
       const stamPct = Math.max(0, Math.round((u.stamina / u.maxStamina) * 100));
-      const stateTag = u.state !== 'alive' ? 'DOWN' : (u.order ? getCommandLabel(u.order.command) : 'AUTO');
+      const stateTag = u.state === 'waiting'
+        ? t('waitingTag')
+        : u.state !== 'alive'
+          ? 'DOWN'
+          : (u.order ? getCommandLabel(u.order.command) : 'AUTO');
       return `
         <div class="combat-unit-card ${isSel ? 'selected' : ''} ${u.state !== 'alive' ? 'downed' : ''}" data-uid="${u.id}">
           <div style="display:flex;justify-content:space-between;align-items:center">
@@ -555,6 +579,7 @@ function showAftermathModal(sim, state, node, actions, polliceNote) {
 
   if (won) {
     goldEarned = (node.type === 'boss' ? 300 : node.type === 'elite' ? 140 : 75) + tier * 16 + sim.stats.bonusGold;
+    if (sim.ruleId === 'emperor_games') goldEarned = Math.round(goldEarned * 1.35);
     fameEarned = (node.type === 'boss' ? 50 : node.type === 'elite' ? 18 : 10) + Math.floor(sim.crowdFavor / 15);
     state.resources.gold += goldEarned;
     state.resources.fame += fameEarned;

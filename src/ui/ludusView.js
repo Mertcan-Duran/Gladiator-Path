@@ -85,7 +85,7 @@ export function renderLudusView(root, state, actions) {
               <div class="roster-card ${gl.id === selectedGladiatorId ? 'selected' : ''}" data-gid="${gl.id}">
                 <div class="roster-card-head">
                   <span class="roster-name">${gl.name}</span>
-                  <span class="muted" style="font-size:0.72rem">${gl.weapon.classLabel}</span>
+                  <span class="muted" data-tip="class_${gl.weapon.archetype}" style="font-size:0.72rem">${gl.weapon.classLabel}</span>
                 </div>
                 <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:4px">
                   ${gl.traits.map((tid) => {
@@ -323,7 +323,7 @@ function renderGeneralArmoryTab(container, alive, state, actions, root) {
             <div class="panel" style="padding:7px 9px;font-size:0.77rem">
               <div style="display:flex;justify-content:space-between;margin-bottom:2px">
                 <strong class="gold-text">${gl.name}</strong>
-                <span class="muted">${gl.weapon.classLabel}</span>
+                <span class="muted" data-tip="class_${gl.weapon.archetype}">${gl.weapon.classLabel}</span>
               </div>
               <div>
                 <span style="color:${RARITIES[gl.weapon.rarity]?.color || '#eee'}">${getItemName(gl.weapon)}</span>
@@ -489,7 +489,7 @@ function openQuickTrainModal(g, alive, state, actions, root) {
       <div>
         <h2>${t('trainModalTitle', { name: g.name })} <span class="muted" style="font-size:0.8rem">${g.epithet}</span></h2>
         <div class="muted" style="font-size:0.82rem">
-          ${g.weapon.classLabel} · <span data-tip="tip_style"><strong class="gold-text">${getStyleLabel(derived.style)}</strong></span> · <span data-tip="tip_loyalty">${t('loyaltyBadge', { val: Math.round(g.loyalty) })}</span> · HP ${Math.round(g.hp)}/${g.maxHp} · ${t('ftgShort')} ${Math.round(g.fatigue)}% · MOR ${Math.round(g.morale)}%
+          <span data-tip="class_${g.weapon.archetype}">${g.weapon.classLabel}</span> · <span data-tip="tip_style"><strong class="gold-text">${getStyleLabel(derived.style)}</strong></span> · <span data-tip="tip_loyalty">${t('loyaltyBadge', { val: Math.round(g.loyalty) })}</span> · HP ${Math.round(g.hp)}/${g.maxHp} · ${t('ftgShort')} ${Math.round(g.fatigue)}% · MOR ${Math.round(g.morale)}%
         </div>
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap">

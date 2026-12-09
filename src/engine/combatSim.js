@@ -7,7 +7,8 @@ import { TRAITS } from '../data/traits.js';
 import { computeDerivedStats, INJURIES_CATALOG, SCARS_CATALOG, TRAUMAS_CATALOG, addChronicle, adjustRelationship } from './gladiator.js';
 import { evaluateObedience, getCommandLabel } from './obedience.js';
 import { audio } from './audio.js';
-import { t, getInjuryName, getScarName } from '../data/i18n.js';
+import { t, getLang, getInjuryName, getScarName } from '../data/i18n.js';
+import { getRuleLoc } from '../data/rules.js';
 
 export const ARENA_W = 1000;
 export const ARENA_H = 560;
@@ -17,14 +18,17 @@ export const ARENA_RX = 412;
 export const ARENA_RY = 198;
 
 export class CombatSimulation {
-  constructor({ playerTeam, enemyTeam, school, isBoss = false, isFinalBoss = false }) {
+  constructor({ playerTeam, enemyTeam, school, ruleId = 'emperor_games', isBoss = false, isFinalBoss = false }) {
     this.school = school;
+    this.ruleId = ruleId || 'emperor_games';
     this.isBoss = isBoss;
     this.isFinalBoss = isFinalBoss;
     this.time = 0;
     this.speed = 1; // 0 = paused, 0.35 = slowmo, 1 = normal, 1.75 = fast
     this.shoutCooldown = 0;
-    this.crowdFavor = 50; // 0..100
+    this.crowdFavor = this.ruleId === 'emperor_games' ? 65 : 50; // 0..100
+    this.fireRingScale = 1.0;
+    this.chains = [];
     this.roarTriggered = false;
     this.bossSurgeTriggered = false;
     this.finished = false;
@@ -42,19 +46,39 @@ export class CombatSimulation {
     this.logs = [];
     this.stats = { ordersGiven: 0, ordersObeyed: 0, ordersDefied: 0, playerKills: 0, bonusGold: 0 };
 
+    const isDuel = this.ruleId === 'duel_gauntlet';
     this.units = [];
+    const pUnits = [];
     playerTeam.forEach((g, idx) => {
       const y = ARENA_CY - 95 + (idx / Math.max(1, playerTeam.length - 1)) * 190;
-      const x = 185 + (idx % 2) * 35;
-      this.units.push(this._makeUnit(g, 'player', playerTeam.length === 1 ? ARENA_CY : y, x));
+      const x = isDuel ? (idx === 0 ? 340 : 118) : 185 + (idx % 2) * 35;
+      const u = this._makeUnit(g, 'player', isDuel ? (idx === 0 ? ARENA_CY : y) : (playerTeam.length === 1 ? ARENA_CY : y), x);
+      if (isDuel && idx > 0) u.state = 'waiting';
+      this.units.push(u);
+      pUnits.push(u);
     });
 
+    const eUnits = [];
     enemyTeam.forEach((g, idx) => {
       const y = ARENA_CY - 95 + (idx / Math.max(1, enemyTeam.length - 1)) * 190;
-      const x = 815 - (idx % 2) * 35;
-      this.units.push(this._makeUnit(g, 'enemy', enemyTeam.length === 1 ? ARENA_CY : y, x));
+      const x = isDuel ? (idx === 0 ? 660 : 882) : 815 - (idx % 2) * 35;
+      const u = this._makeUnit(g, 'enemy', isDuel ? (idx === 0 ? ARENA_CY : y) : (enemyTeam.length === 1 ? ARENA_CY : y), x);
+      if (isDuel && idx > 0) u.state = 'waiting';
+      this.units.push(u);
+      eUnits.push(u);
     });
 
+    if (this.ruleId === 'chained_pairs') {
+      for (let i = 0; i + 1 < pUnits.length; i += 2) {
+        this.chains.push({ aId: pUnits[i].id, bId: pUnits[i + 1].id, maxLen: 125, intact: true, team: 'player' });
+      }
+      for (let i = 0; i + 1 < eUnits.length; i += 2) {
+        this.chains.push({ aId: eUnits[i].id, bId: eUnits[i + 1].id, maxLen: 125, intact: true, team: 'enemy' });
+      }
+    }
+
+    const rLoc = getRuleLoc(this.ruleId, getLang());
+    this.addLog(`${rLoc.icon} ${rLoc.name}: ${rLoc.shortDesc}`, 'crowd');
     this.addLog(t('gatesRiseLog', { school: school.name }), 'crowd');
     audio.playHorn();
   }
@@ -120,7 +144,7 @@ export class CombatSimulation {
     const targets = this.units.filter((u) => unitIds.includes(u.id) && u.team === 'player' && u.state === 'alive');
     if (!targets.length) return { ok: false, reason: 'No living gladiator selected' };
 
-    this.shoutCooldown = 1.6;
+    this.shoutCooldown = this.ruleId === 'heavy_mist' ? 2.4 : 1.6;
     const results = [];
 
     for (const u of targets) {
@@ -191,12 +215,65 @@ export class CombatSimulation {
     this._updateEffects(dt);
     this._updateNetProjectiles(dt);
 
+    // One-by-One Duel Gauntlet: promote waiting reserves onto the sand when active duelist falls
+    if (this.ruleId === 'duel_gauntlet') {
+      if (this.getLiving('player').length === 0) {
+        const nextP = this.units.find((u) => u.team === 'player' && u.state === 'waiting');
+        if (nextP) {
+          nextP.state = 'alive';
+          nextP.x = 275;
+          nextP.y = ARENA_CY;
+          nextP.stamina = nextP.maxStamina;
+          this.addLog(t('duelEntersLog', { name: nextP.source.name }), 'crowd');
+          audio.playHorn();
+        }
+      }
+      if (this.getLiving('enemy').length === 0) {
+        const nextE = this.units.find((u) => u.team === 'enemy' && u.state === 'waiting');
+        if (nextE) {
+          nextE.state = 'alive';
+          nextE.x = 725;
+          nextE.y = ARENA_CY;
+          nextE.stamina = nextE.maxStamina;
+          this.addLog(t('duelEntersLog', { name: nextE.source.name }), 'crowd');
+          audio.playHorn();
+        }
+      }
+    }
+
     const alivePlayers = this.getLiving('player');
     const aliveEnemies = this.getLiving('enemy');
+    const waitingPlayers = this.units.filter((u) => u.team === 'player' && u.state === 'waiting');
+    const waitingEnemies = this.units.filter((u) => u.team === 'enemy' && u.state === 'waiting');
 
-    if (alivePlayers.length === 0 || aliveEnemies.length === 0) {
-      this._concludeBattle(alivePlayers.length > 0 ? 'victory' : 'defeat');
+    if ((alivePlayers.length === 0 && waitingPlayers.length === 0) || (aliveEnemies.length === 0 && waitingEnemies.length === 0)) {
+      this._concludeBattle((alivePlayers.length > 0 || waitingPlayers.length > 0) ? 'victory' : 'defeat');
       return;
+    }
+
+    // Ring of Fire tightening & burn damage
+    if (this.ruleId === 'no_mercy_ring') {
+      this.fireRingScale = Math.max(0.42, 1.0 - (this.time / 28) * 0.58);
+      for (const u of [...alivePlayers, ...aliveEnemies]) {
+        const ovalDist = Math.hypot((u.x - ARENA_CX) / (ARENA_RX - 18), (u.y - ARENA_CY) / (ARENA_RY - 16));
+        if (ovalDist > this.fireRingScale) {
+          const burn = 6 * dt;
+          u.hp -= burn;
+          if (Math.random() < dt * 6) {
+            this.particles.push({ x: u.x, y: u.y - 6, vx: (Math.random() - 0.5) * 30, vy: -45, color: '#ff7b29', size: 3, timer: 0.35 });
+          }
+          // Nudge inward away from flames
+          const ang = Math.atan2(ARENA_CY - u.y, ARENA_CX - u.x);
+          u.x += Math.cos(ang) * 36 * dt;
+          u.y += Math.sin(ang) * 36 * dt;
+          if (u.hp <= 0) {
+            this._downUnit(u, null, 'Ring of Fire');
+          }
+        }
+      }
+      if (this.getLiving('player').length === 0 || this.getLiving('enemy').length === 0) {
+        return;
+      }
     }
 
     // Final Boss Emperor's Decree mid-battle surge
@@ -552,6 +629,17 @@ export class CombatSimulation {
     else if (defCmd === 'finish') blockChance -= 25;
     if (w.special === 'cleave_break') blockChance -= 18; // Two-handed axe crushes shields
     if (defender.rootedTimer > 0) blockChance -= 22;
+    if (this.ruleId === 'blood_sand') blockChance -= 20;
+    if (this.ruleId === 'chained_pairs') {
+      const chain = this.chains.find((c) => c.intact && (c.aId === defender.id || c.bId === defender.id));
+      if (chain) {
+        const partnerId = chain.aId === defender.id ? chain.bId : chain.aId;
+        const partner = this.units.find((u) => u.id === partnerId && u.state === 'alive');
+        if (partner && Math.hypot(partner.x - defender.x, partner.y - defender.y) <= 135) {
+          blockChance += 12;
+        }
+      }
+    }
 
     if (Math.random() * 100 < Math.max(4, blockChance)) {
       defender.shieldRaiseTimer = 0.32;
@@ -571,6 +659,7 @@ export class CombatSimulation {
 
     // Damage calculation
     let dmg = attacker.derived.damage * (0.88 + Math.random() * 0.24);
+    if (this.ruleId === 'blood_sand') dmg *= 1.25;
     if (cmd === 'finish') dmg *= 1.32;
     if (defCmd === 'finish') dmg *= 1.25;
     if (w.special === 'backstab' && defender.targetId !== attacker.id) dmg *= 1.38;
@@ -578,7 +667,7 @@ export class CombatSimulation {
 
     let critChance = attacker.derived.critChance + (cmd === 'finish' ? 12 : 0);
     const isCrit = Math.random() * 100 < critChance;
-    if (isCrit) dmg *= 1.55;
+    if (isCrit) dmg *= (this.ruleId === 'heavy_mist' ? 1.8 : 1.55);
 
     const mitigation = w.special === 'cleave_break' ? defender.derived.armorMitigation * 0.55 : defender.derived.armorMitigation;
     let finalDmg = Math.max(4, Math.round(dmg - mitigation * 0.48));
@@ -609,7 +698,7 @@ export class CombatSimulation {
     defender.y += Math.sin(attacker.facing) * kb;
 
     // Special effects: bleed & spear brace
-    if (w.special === 'bleed' && Math.random() < 0.48) {
+    if ((w.special === 'bleed' && Math.random() < 0.48) || (this.ruleId === 'blood_sand' && Math.random() < 0.25)) {
       defender.bleedTimer = 4.0;
       defender.bleedDps = 3.2;
       this.floatingNumbers.push({ x: defender.x, y: defender.y - 52, text: t('floatBleed'), color: '#e84848', timer: 0.9 });
@@ -629,7 +718,8 @@ export class CombatSimulation {
     });
 
     if (isCrit && attacker.team === 'player') {
-      this.crowdFavor = Math.min(100, this.crowdFavor + 6);
+      const gain = this.ruleId === 'emperor_games' ? 9 : 6;
+      this.crowdFavor = Math.min(100, this.crowdFavor + gain);
     }
 
     if (defender.hp <= 0) {
@@ -645,11 +735,22 @@ export class CombatSimulation {
     this.droppedGear.push({ x: defender.x + 14, y: defender.y + 8, angle: Math.random() * 3 });
     audio.playDeathBell();
 
+    // Break any iron chain attached to the fallen fighter
+    if (this.chains.length) {
+      this.chains.forEach((c) => {
+        if (c.intact && (c.aId === defender.id || c.bId === defender.id)) {
+          c.intact = false;
+          this._spawnSparks(defender.x, defender.y - 8, 10);
+        }
+      });
+    }
+
     if (killer) {
       killer.killsThisMatch += 1;
       if (killer.team === 'player') {
         this.stats.playerKills += 1;
-        this.crowdFavor = Math.min(100, this.crowdFavor + 14);
+        const killGain = this.ruleId === 'emperor_games' ? 21 : 14;
+        this.crowdFavor = Math.min(100, this.crowdFavor + killGain);
         audio.playCrowdReaction(0.8);
       }
     }
@@ -782,6 +883,29 @@ export class CombatSimulation {
       }
     }
 
+    // Enforce Iron Chains tether distance between chained teammates
+    if (this.chains.length) {
+      for (const c of this.chains) {
+        if (!c.intact) continue;
+        const a = this.units.find((u) => u.id === c.aId && u.state === 'alive');
+        const b = this.units.find((u) => u.id === c.bId && u.state === 'alive');
+        if (!a || !b) {
+          c.intact = false;
+          continue;
+        }
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const dist = Math.hypot(dx, dy) || 0.1;
+        if (dist > c.maxLen) {
+          const pull = (dist - c.maxLen) * 0.5;
+          a.x += (dx / dist) * pull;
+          a.y += (dy / dist) * pull;
+          b.x -= (dx / dist) * pull;
+          b.y -= (dy / dist) * pull;
+        }
+      }
+    }
+
     // Clamp inside oval arena floor
     for (const u of alive) {
       const nx = (u.x - ARENA_CX) / (ARENA_RX - 22);
@@ -808,10 +932,11 @@ export class CombatSimulation {
       g.attrs.exp += 2 + u.killsThisMatch;
       g.fatigue = Math.min(100, g.fatigue + 16);
 
-      if (u.state === 'alive') {
+      if (u.state === 'alive' || u.state === 'waiting') {
         const postHeal = this.outcome === 'victory' ? Math.round(g.maxHp * 0.12) : 0;
         g.hp = Math.min(g.maxHp, Math.max(8, Math.round(u.hp) + postHeal));
         g.morale = Math.min(100, g.morale + (this.outcome === 'victory' ? 8 : -10));
+        if (u.state === 'waiting') g.fatigue = Math.max(0, g.fatigue - 16); // Reserve duelists didn't fight
         if (u.killsThisMatch > 0) {
           addChronicle(g, `Slew ${u.killsThisMatch} foe${u.killsThisMatch > 1 ? 's' : ''} against ${this.school.name}.`);
         }

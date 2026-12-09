@@ -137,6 +137,42 @@ export function renderArena(canvas, sim, { selectedUnitIds = [], hoverUnitId = n
     ctx.restore();
   }
 
+  // Ring of Fire tightening hazard border
+  if (sim.ruleId === 'no_mercy_ring') {
+    const rx = (ARENA_RX - 18) * sim.fireRingScale;
+    const ry = (ARENA_RY - 16) * sim.fireRingScale;
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(ARENA_CX, ARENA_CY, rx, ry, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(255, ${115 + Math.floor(Math.sin(sim.time * 12) * 35)}, 35, 0.88)`;
+    ctx.lineWidth = 6;
+    ctx.setLineDash([14, 8]);
+    ctx.lineDashOffset = -sim.time * 28;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Iron Chains between shackled partners
+  if (sim.chains && sim.chains.length) {
+    for (const c of sim.chains) {
+      if (!c.intact) continue;
+      const a = sim.units.find((u) => u.id === c.aId && u.state === 'alive');
+      const b = sim.units.find((u) => u.id === c.bId && u.state === 'alive');
+      if (!a || !b) continue;
+      const midX = (a.x + b.x) / 2;
+      const midY = (a.y + b.y) / 2 + 10;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y - 4);
+      ctx.quadraticCurveTo(midX, midY, b.x, b.y - 4);
+      ctx.strokeStyle = '#9aa3ad';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([5, 3]);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
   // Sort units by Y for genuine 2.5D depth overlap (downed first, then standing)
   const sortedUnits = [...sim.units].sort((a, b) => {
     if (a.state !== 'alive' && b.state === 'alive') return -1;
@@ -208,6 +244,23 @@ export function renderArena(canvas, sim, { selectedUnitIds = [], hoverUnitId = n
     if (u.speechBubble) drawSpeechBubble(ctx, u);
   }
 
+  // Dawn Mist drifting fog ribbons
+  if (sim.ruleId === 'heavy_mist') {
+    ctx.save();
+    for (let i = 0; i < 6; i++) {
+      const mx = ARENA_CX + Math.sin(sim.time * 0.35 + i * 1.3) * 260;
+      const my = ARENA_CY - 120 + i * 48;
+      const grad = ctx.createRadialGradient(mx, my, 15, mx, my, 185);
+      grad.addColorStop(0, 'rgba(208, 218, 224, 0.16)');
+      grad.addColorStop(1, 'rgba(208, 218, 224, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.ellipse(mx, my, 195, 52, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   // Subtle diagonal sunlight haze & vignette
   const vignette = ctx.createRadialGradient(ARENA_CX, ARENA_CY, 260, ARENA_CX, ARENA_CY, 560);
   vignette.addColorStop(0, 'rgba(0,0,0,0)');
@@ -264,7 +317,7 @@ export function drawGladiator25D(ctx, u, opts = {}) {
   ctx.fillStyle = 'rgba(0,0,0,0.42)';
   ctx.fill();
 
-  if (u.state !== 'alive') {
+  if (u.state === 'downed' || u.state === 'dead') {
     // Downed body on sand
     ctx.save();
     ctx.translate(x, y + 4);
@@ -279,6 +332,26 @@ export function drawGladiator25D(ctx, u, opts = {}) {
     ctx.restore();
     return;
   }
+
+  if (u.state === 'waiting') {
+    ctx.save();
+    ctx.globalAlpha = 0.72;
+    drawStandingBody(ctx, u, g, scale, false, false, false, time);
+    ctx.globalAlpha = 1;
+    ctx.font = 'bold 9px Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#d8a74a';
+    ctx.fillText(getLang() === 'tr' ? 'SIRADA' : 'WAIT', x, y + 23 * scale);
+    ctx.restore();
+    return;
+  }
+
+  drawStandingBody(ctx, u, g, scale, isSelected, isHovered, isTargeted, time);
+}
+
+function drawStandingBody(ctx, u, g, scale, isSelected, isHovered, isTargeted, time) {
+  const x = u.x;
+  const y = u.y;
 
   // Selection / Allegiance / Defiance ring
   ctx.beginPath();

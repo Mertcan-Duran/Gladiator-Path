@@ -342,7 +342,7 @@ function renderRecruit(root, state, node, actions) {
           <div class="shop-card">
             <div>
               <strong class="gold-text">${p.g.name} ${p.g.epithet}</strong>
-              <div class="muted" style="font-size:0.75rem">${p.g.origin} · ${p.g.weapon.classLabel} (${p.g.armor.armorClass})</div>
+              <div class="muted" style="font-size:0.75rem">${p.g.origin} · <span data-tip="class_${p.g.weapon.archetype}">${p.g.weapon.classLabel}</span> (<span data-tip="armor_${p.g.armor.armorClass}">${p.g.armor.armorClass}</span>)</div>
               <div style="display:flex;gap:4px;flex-wrap:wrap;margin:6px 0">
                 <span class="trait-pill" data-tip="trait_${p.g.traits[0]}" style="color:${tr.color};font-size:0.7rem">${getTraitLoc(tr).name}</span>
                 <span class="trait-pill" style="color:#a89f91;font-size:0.7rem">${t('hiddenTrait')}</span>

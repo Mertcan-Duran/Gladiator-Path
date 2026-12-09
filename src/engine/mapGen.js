@@ -3,6 +3,7 @@
  * Guarantees forward connectivity, strategic route identity, and clean layout.
  */
 import { ENEMY_SCHOOLS, BOSS_ENCOUNTERS } from '../data/names.js';
+import { pickRandomRule } from '../data/rules.js';
 
 export const NODE_META = {
   start: { icon: '🏛️', label: 'Ludus Gate', desc: 'Your gladiator school departs along the Appian Way.' },
@@ -129,6 +130,7 @@ export function generateCampaignMap() {
       }
 
       const id = `n_${t}_${lane}`;
+      const isBattle = type === 'arena' || type === 'elite' || type === 'boss';
       const node = {
         id,
         tier: t,
@@ -141,6 +143,7 @@ export function generateCampaignMap() {
         danger,
         rewardHint,
         schoolId: school?.id || null,
+        ruleId: isBattle ? pickRandomRule(type, t) : null,
         isMidBoss,
         nextIds: [],
         visited: t === 0,

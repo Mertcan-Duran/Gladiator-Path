@@ -2,6 +2,7 @@
  * Bilingual localization (English 'en' & Turkish 'tr') for LUDUS SANGUINIS.
  */
 import { TRAITS } from './traits.js';
+import { getRuleLoc } from './rules.js';
 
 const LANG_KEY = 'ludus_sanguinis_lang';
 
@@ -219,6 +220,10 @@ const STRINGS = {
     cmd_protect: 'PROTECT!',
     cmd_finish: 'FINISH HIM!',
     cmd_hold: 'HOLD!',
+    ruleBannerTitle: 'Arena Rule',
+    waitingTag: 'WAIT',
+    duelEntersLog: '{name} steps through the gate into the 1v1 duel!',
+    fireBurnLog: '{name} is scorched by the Ring of Fire (-{dmg} HP)!',
 
     // Obedience Reasons
     reason_dis: 'Discipline',
@@ -511,6 +516,10 @@ const STRINGS = {
     cmd_protect: 'KORU!',
     cmd_finish: 'BİTİR ONU!',
     cmd_hold: 'POZİSYON TUT!',
+    ruleBannerTitle: 'Arena Kuralı',
+    waitingTag: 'SIRADA',
+    duelEntersLog: '{name} kapıdan geçip teke tek düelloya çıktı!',
+    fireBurnLog: '{name} Ateş Çemberi tarafından yakıldı (-{dmg} Can)!',
 
     // Obedience Reasons
     reason_dis: 'Disiplin',
@@ -905,7 +914,7 @@ export function getRarityLabel(rarObjOrId) {
 
 export function renderRarityBadge(rarityId = 'common') {
   const label = getRarityLabel(rarityId);
-  return `<span class="rarity-pill rarity-pill-${rarityId}">${label}</span>`;
+  return `<span class="rarity-pill rarity-pill-${rarityId}" data-tip="rarity_${rarityId}">${label}</span>`;
 }
 
 export function getItemName(item) {
@@ -1166,6 +1175,55 @@ const TOOLTIPS = {
   },
 };
 
+const CLASS_TOOLTIPS = {
+  en: {
+    gladius: { title: 'Murmillo (Gladius)', body: 'Balanced sword & tower shield frontliner. High Block Chance (+14%) and Shield Bash: blocking can stagger attackers (-0.45s).' },
+    dual_sicae: { title: 'Dimachaerus (Sica)', body: 'Agile dual-blade reaper. Very fast attacks and high Crit (+14%); 48% chance to inflict Bleeding wounds over time.' },
+    spear: { title: 'Hoplomachus (Hasta)', body: 'Long-reach phalanx spearman (68px range, +10% Block). Holding position braces the spear and staggers charging enemies!' },
+    trident_net: { title: 'Retiarius (Trident)', body: 'Unarmored net-caster (64px range). Throws a weighted net from mid-range that roots enemies completely in place for 3.2s!' },
+    heavy_axe: { title: 'Secutor Heavy (Dolabra)', body: 'Devastating two-handed axe (22 base DMG). Cleave crushes through shields (-18% enemy Block, -45% Armor mitigation).' },
+    daggers: { title: 'Velites (Pugio)', body: 'Fastest striker in the pit (1.72/s, +22% Crit). Backstab deals +38% damage against foes focused on someone else!' },
+  },
+  tr: {
+    gladius: { title: 'Murmillo (Gladius)', body: 'Dengeli kılıç ve kule kalkanlı ön saf savaşçısı. Yüksek Blok (+%14) ve Kalkan Darbesi: blokladığında rakibi sersemletebilir.' },
+    dual_sicae: { title: 'Dimachaerus (Sica)', body: 'Çevik çift kılıç biçicisi. Çok hızlı vuruşlar ve yüksek Kritik (+%14); vuruşlarda %48 ihtimalle zamanla can yakan Kanama açar.' },
+    spear: { title: 'Hoplomachus (Hasta Mızrağı)', body: 'Uzun menzilli falanks mızrakçısı (68px menzil, +%10 Blok). Pozisyon Tutarken saldıran rakipleri mızrakla durdurup sersemletir!' },
+    trident_net: { title: 'Retiarius (Zıpkın)', body: 'Hafif ağ atıcısı (64px menzil). Orta mesafeden ağırlıklı ağ fırlatıp düşmanları 3.2 saniye boyunca yere sabitler!' },
+    heavy_axe: { title: 'Secutor Heavy (Savaş Baltası)', body: 'Yıkıcı çift elli balta (22 temel Hasar). Ağır darbesi kalkanları yarar (-%18 rakip Blok, -%45 Zırh koruması).' },
+    daggers: { title: 'Velites (Hançer)', body: 'Çukurdaki en hızlı savaşçı (1.72/sn, +%22 Kritik). Başka birine odaklanmış düşmanlara arkadan +%38 fazla hasar vurur!' },
+  },
+};
+
+const ARMOR_TOOLTIPS = {
+  en: {
+    light: { title: 'Light Armor (Galerus)', body: '+12% Movement Speed & +14% Max Stamina, minimal Defense (4). Ideal for agile dodgers and Retiarii.' },
+    medium: { title: 'Medium Armor (Lorica Squamata)', body: 'Balanced Defense (9) and +26 Max HP with zero speed or stamina penalty.' },
+    heavy: { title: 'Heavy Armor (Lorica Segmentata)', body: 'High Defense (15) and +46 Max HP to survive brutal hits, at the cost of -14% Movement Speed & -12% Stamina.' },
+  },
+  tr: {
+    light: { title: 'Hafif Zırh (Deri Galerus)', body: '+%12 Hareket Hızı ve +%14 Maks Kondisyon, düşük Savunma (4). Çevik kaçınmacılar ve Retiarius için idealdir.' },
+    medium: { title: 'Orta Zırh (Bronz Lorica)', body: 'Hız veya kondisyon cezası olmadan dengeli Savunma (9) ve +26 Maks Can.' },
+    heavy: { title: 'Ağır Zırh (Demir Segmentata)', body: 'Ağır darbelere dayanmak için yüksek Savunma (15) ve +46 Maks Can; bedeli -%14 Hareket Hızı ve -%12 Kondisyon.' },
+  },
+};
+
+const RARITY_TOOLTIPS = {
+  en: {
+    common: { title: 'Common Gear', body: 'Standard iron-grade arena equipment (1.0× base stats, no bonus affixes).' },
+    tempered: { title: 'Uncommon Gear', body: 'Forged to +18% higher stats and rolls 1 minor bonus (+5% Crit, +5% Block, or +10 HP).' },
+    masterwork: { title: 'Rare Gear', body: 'Master-crafted (+38% stats) with a Rare affix (Keen, Swift, Bulwark, Stalwart, or Veteran Trim).' },
+    epic: { title: 'Epic Gear', body: 'Elite arena gear (+58% stats) combining a strong affix with extra Damage/Defense and Max HP.' },
+    relic: { title: 'Legendary Relic', body: 'Imperial-grade relic (+80% stats, strong affix) carrying a unique combat passive such as Lifesteal, Execute, Stagger, Aegis, or Unbroken!' },
+  },
+  tr: {
+    common: { title: 'Sıradan Ekipman', body: 'Standart demir arena teçhizatı (1.0× temel istatistik, ekstra özellik yok).' },
+    tempered: { title: 'Kaliteli Ekipman', body: '+%18 daha güçlüdür ve 1 küçük bonus taşır (+%5 Kritik, +%5 Blok veya +10 Can).' },
+    masterwork: { title: 'Ender Ekipman', body: 'Usta işi (+%38 istatistik) ve 1 Ender efsun taşır (Keskin, Çevik, Siper, Sağlam veya Gazi İşlemesi).' },
+    epic: { title: 'Destansı Ekipman', body: 'Seçkin arena teçhizatı (+%58 istatistik); güçlü efsuna ek olarak ekstra Hasar/Savunma ve Maks Can verir.' },
+    relic: { title: 'Efsanevi Yadigâr', body: 'İmparatorluk yadigârı (+%80 istatistik, güçlü efsun) ve Can Çalma, İnfaz, Sersemletme, Roma Kalkanı veya Kırılmaz Lejyon gibi eşsiz savaş pasifi taşır!' },
+  },
+};
+
 export function getTooltip(key) {
   if (key && key.startsWith('trait_')) {
     const tid = key.slice(6);
@@ -1184,6 +1242,26 @@ export function getTooltip(key) {
       title: tLoc.name,
       body: `${tLoc.shortDesc}${parts.length ? `<div style="margin-top:5px;color:#f2c96d;font-size:0.74rem">${parts.join(' · ')}</div>` : ''}`,
     };
+  }
+  if (key && key.startsWith('class_')) {
+    const arch = key.slice(6);
+    const dict = CLASS_TOOLTIPS[currentLang] || CLASS_TOOLTIPS.en;
+    return dict[arch] || null;
+  }
+  if (key && key.startsWith('armor_')) {
+    const cls = key.slice(6);
+    const dict = ARMOR_TOOLTIPS[currentLang] || ARMOR_TOOLTIPS.en;
+    return dict[cls] || null;
+  }
+  if (key && key.startsWith('rarity_')) {
+    const rid = key.slice(7);
+    const dict = RARITY_TOOLTIPS[currentLang] || RARITY_TOOLTIPS.en;
+    return dict[rid] || null;
+  }
+  if (key && key.startsWith('rule_')) {
+    const ruleId = key.slice(5);
+    const r = getRuleLoc(ruleId, currentLang);
+    return { title: `${r.icon} ${r.name}`, body: r.detail };
   }
   const dict = TOOLTIPS[currentLang] || TOOLTIPS.en;
   return dict[key] || TOOLTIPS.en[key] || null;
