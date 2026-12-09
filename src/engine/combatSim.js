@@ -4,6 +4,7 @@
  * Crowd Favor (Favor Populi), Pollice Verso, and Death Saves.
  */
 import { TRAITS } from '../data/traits.js';
+import { WEAPON_ARCHETYPES } from '../data/equipment.js';
 import { computeDerivedStats, INJURIES_CATALOG, SCARS_CATALOG, TRAUMAS_CATALOG, addChronicle, adjustRelationship } from './gladiator.js';
 import { evaluateObedience, getCommandLabel } from './obedience.js';
 import { audio } from './audio.js';
@@ -42,6 +43,9 @@ export class CombatSimulation {
     this.slashArcs = [];
     this.hitFlashes = [];
     this.impactRings = [];
+    this.afterimages = [];
+    this.shieldWaves = [];
+    this.pendingStrikes = [];
     this.floatingNumbers = [];
     this.droppedGear = [];
     this.netProjectiles = [];
@@ -90,6 +94,9 @@ export class CombatSimulation {
   }
 
   _makeUnit(g, team, y, x) {
+    if (g.weapon && WEAPON_ARCHETYPES[g.weapon.archetype]) {
+      g.weapon.range = WEAPON_ARCHETYPES[g.weapon.archetype].range;
+    }
     const d = computeDerivedStats(g);
     const aggroTrait = g.traits.reduce((acc, tid) => acc * (TRAITS[tid]?.aiWeights.aggro || 1), 1);
     const blockTrait = g.traits.reduce((acc, tid) => acc * (TRAITS[tid]?.aiWeights.blockBias || 1), 1);
@@ -119,9 +126,16 @@ export class CombatSimulation {
       walkPhase: Math.random() * 6,
       attackCooldown: 0.4 + Math.random() * 0.4,
       netCooldown: g.weapon.special === 'net_cast' ? 1.5 : 999,
+      dashCooldown: g.weapon.archetype === 'daggers' ? 1.4 : 999,
+      braceCooldown: g.weapon.archetype === 'spear' ? 0.8 : 999,
       rootedTimer: 0,
       bleedTimer: 0,
       bleedDps: 0,
+      bleedStacks: 0,
+      strikeHand: 0,
+      lastStrikeType: 'gladius_cut',
+      shieldSlamTimer: 0,
+      netCastTimer: 0,
       flashTimer: 0,
       shieldRaiseTimer: 0,
       staggerTimer: 0,
@@ -350,14 +364,48 @@ export class CombatSimulation {
       this._stepUnit(u, dt);
     }
 
+    // Delayed offhand follow-up strikes (Dimachaerus Double-Flurry)
+    for (let i = this.pendingStrikes.length - 1; i >= 0; i--) {
+      const ps = this.pendingStrikes[i];
+      ps.timer -= dt;
+      if (ps.timer <= 0) {
+        this.pendingStrikes.splice(i, 1);
+        const attacker = this.units.find((u) => u.id === ps.attackerId && u.state === 'alive');
+        const defender = this.units.find((u) => u.id === ps.defenderId && u.state === 'alive');
+        if (attacker && defender && attacker.staggerTimer <= 0 && attacker.rootedTimer <= 0) {
+          const dist = Math.hypot(defender.x - attacker.x, defender.y - attacker.y);
+          if (dist <= attacker.source.weapon.range + 22) {
+            this._executeSingleStrike(attacker, defender, ps.cmd, { isOffhand: true, hand: 1, dmgMult: 0.55 });
+          }
+        }
+      }
+    }
+
     // Keep units separated and inside oval arena
     this._resolveCollisions();
+  }
+
+  _clampInsideArena(x, y) {
+    const nx = (x - ARENA_CX) / (ARENA_RX - 24);
+    const ny = (y - ARENA_CY) / (ARENA_RY - 22);
+    const mag = Math.hypot(nx, ny);
+    if (mag > 1) {
+      return {
+        x: ARENA_CX + (nx / mag) * (ARENA_RX - 24),
+        y: ARENA_CY + (ny / mag) * (ARENA_RY - 22),
+      };
+    }
+    return { x, y };
   }
 
   _stepUnit(u, dt) {
     // Timers
     if (u.attackCooldown > 0) u.attackCooldown -= dt;
     if (u.netCooldown > 0) u.netCooldown -= dt;
+    if (u.dashCooldown > 0) u.dashCooldown -= dt;
+    if (u.braceCooldown > 0) u.braceCooldown -= dt;
+    if (u.shieldSlamTimer > 0) u.shieldSlamTimer -= dt;
+    if (u.netCastTimer > 0) u.netCastTimer -= dt;
     if (u.flashTimer > 0) u.flashTimer -= dt;
     if (u.shieldRaiseTimer > 0) u.shieldRaiseTimer -= dt;
     if (u.staggerTimer > 0) u.staggerTimer -= dt;
@@ -389,6 +437,8 @@ export class CombatSimulation {
         this._downUnit(u, null, t('bledOut'));
         return;
       }
+    } else {
+      u.bleedStacks = 0;
     }
 
     // Wounded blood trail droplets on sand
@@ -457,8 +507,14 @@ export class CombatSimulation {
     // Retiarius weighted net throw
     if (u.source.weapon.special === 'net_cast' && u.netCooldown <= 0 && target && cmd !== 'retreat') {
       const dist = Math.hypot(target.x - u.x, target.y - u.y);
-      if (dist > 75 && dist < 210 && target.rootedTimer <= 0) {
-        u.netCooldown = 11.5;
+      if (dist > 68 && dist < 235 && target.rootedTimer <= 0) {
+        u.netCooldown = 8.5;
+        u.netCastTimer = 0.35;
+        u.animState = 'strike';
+        u.animTimer = 0.32;
+        u.animMaxTimer = 0.32;
+        u.lastStrikeType = 'net_cast';
+        u.facing = Math.atan2(target.y - u.y, target.x - u.x);
         this.netProjectiles.push({
           x: u.x,
           y: u.y,
@@ -470,6 +526,51 @@ export class CombatSimulation {
         });
         audio.playNetCast();
         u.speechBubble = { text: t('caughtInMesh'), color: '#79d2de', timer: 1.5 };
+      }
+    }
+
+    // Velites Shadow-Flank Dash behind target
+    if (u.source.weapon.archetype === 'daggers' && u.dashCooldown <= 0 && target && cmd !== 'retreat' && cmd !== 'hold') {
+      const dist = Math.hypot(target.x - u.x, target.y - u.y);
+      if (dist > 52 && dist < 155) {
+        const behindAng = target.facing + Math.PI;
+        const clamped = this._clampInsideArena(
+          target.x + Math.cos(behindAng) * 28,
+          target.y + Math.sin(behindAng) * 24
+        );
+        [0, 0.45, 0.8].forEach((f) => {
+          this.afterimages.push({
+            x: u.x + (clamped.x - u.x) * f,
+            y: u.y + (clamped.y - u.y) * f,
+            facing: u.facing,
+            source: u.source,
+            team: u.team,
+            color: '#9c78f2',
+            timer: 0.36,
+            maxTimer: 0.36,
+          });
+        });
+        u.x = clamped.x;
+        u.y = clamped.y;
+        u.facing = Math.atan2(target.y - u.y, target.x - u.x);
+        u.dashCooldown = 5.5;
+        u.attackCooldown = Math.min(u.attackCooldown, 0.08);
+        audio.playNetCast();
+      }
+    }
+
+    // Hoplomachus Counter-Charge Brace Impale
+    if (u.source.weapon.archetype === 'spear' && u.braceCooldown <= 0 && target && cmd !== 'retreat') {
+      const charger = foes.find((f) => {
+        const dist = Math.hypot(f.x - u.x, f.y - u.y);
+        if (dist < 44 || dist > 98) return false;
+        const closingSpd = (f.vx * (u.x - f.x) + f.vy * (u.y - f.y)) / dist;
+        return closingSpd > 12;
+      });
+      if (charger && (cmd === 'hold' || cmd === 'defend' || u.attackCooldown <= 0.25)) {
+        u.braceCooldown = (cmd === 'hold' || cmd === 'defend') ? 3.2 : 5.2;
+        u.facing = Math.atan2(charger.y - u.y, charger.x - u.x);
+        this._executeSingleStrike(u, charger, cmd, { dmgMult: 0.72, forceImpale: true });
       }
     }
 
@@ -549,13 +650,19 @@ export class CombatSimulation {
       if (targetSpeed > 18) moveSpeed *= 1.14; // Pursuit surge to catch runners
 
       const dist = Math.hypot(target.x - u.x, target.y - u.y);
+      const arch = u.source.weapon.archetype;
       u.facing = Math.atan2(target.y - u.y, target.x - u.x);
-      if (dist > u.source.weapon.range - 2) {
+      if ((arch === 'spear' || arch === 'trident_net') && dist < u.source.weapon.range * 0.56 && ovalDist < 0.82 && cmd !== 'finish') {
+        // Polearms & Retiarii step back to keep sweet-spot kiting distance
+        goalX = u.x - Math.cos(u.facing) * 48;
+        goalY = u.y - Math.sin(u.facing) * 48;
+        moveSpeed *= 0.82;
+      } else if (dist > u.source.weapon.range - 2) {
         const slotGoal = this._computeAttackGoal(u, target, allies);
         goalX = slotGoal.x;
         goalY = slotGoal.y;
       }
-      if (dist <= u.source.weapon.range + 8) {
+      if (dist <= u.source.weapon.range + 6) {
         wantsAttack = true;
       }
     }
@@ -584,7 +691,7 @@ export class CombatSimulation {
     }
 
     // Execute strike
-    if (wantsAttack && target && u.attackCooldown <= 0 && u.stamina >= u.source.weapon.staminaCost * 0.6) {
+    if (wantsAttack && target && target.state === 'alive' && u.attackCooldown <= 0 && u.stamina >= u.source.weapon.staminaCost * 0.6) {
       this._performStrike(u, target, cmd);
     }
   }
@@ -667,40 +774,165 @@ export class CombatSimulation {
     const speedBonus = (cmd === 'finish' ? 1.2 : 1.0) * (this.roarTriggered && attacker.team === 'player' ? 1.12 : 1.0);
     attacker.attackCooldown = 1 / Math.max(0.45, attacker.derived.attackSpeed * speedBonus);
     attacker.stamina = Math.max(0, attacker.stamina - w.staminaCost);
-    attacker.animState = 'strike';
-    attacker.animTimer = 0.32;
-    attacker.animMaxTimer = 0.32;
     attacker.facing = Math.atan2(defender.y - attacker.y, defender.x - attacker.x);
 
-    const hitX = (attacker.x + defender.x) * 0.52;
-    const hitY = (attacker.y + defender.y) * 0.5 - 12;
-    const isHeavy = w.special === 'cleave_break' || cmd === 'finish';
-    const isThrust = w.archetype === 'spear' || w.archetype === 'trident_net';
+    if (w.archetype === 'heavy_axe') {
+      attacker.animState = 'strike';
+      attacker.animTimer = 0.44;
+      attacker.animMaxTimer = 0.44;
+      attacker.strikeHand = 0;
+      attacker.lastStrikeType = 'axe_cleave';
 
-    // Visual slash arc or spear thrust
+      const slashObj = {
+        x: attacker.x + Math.cos(attacker.facing) * 16,
+        y: attacker.y - 12 + Math.sin(attacker.facing) * 10,
+        angle: attacker.facing,
+        radius: w.range * 0.92,
+        color: cmd === 'finish' ? '#ff6a4d' : '#ff944d',
+        style: 'axe_cleave',
+        hand: 0,
+        isHeavy: true,
+        isCrit: false,
+        timer: 0.34,
+        maxTimer: 0.34,
+      };
+      this.slashArcs.push(slashObj);
+
+      const foes = this.getLiving(attacker.team === 'player' ? 'enemy' : 'player');
+      const arcTargets = foes.filter((f) => {
+        if (f.id === defender.id) return true;
+        const d = Math.hypot(f.x - attacker.x, f.y - attacker.y);
+        if (d > w.range + 10) return false;
+        let diff = Math.atan2(f.y - attacker.y, f.x - attacker.x) - attacker.facing;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        return Math.abs(diff) <= 1.15;
+      });
+      arcTargets.forEach((foe) => {
+        this._resolveHit(attacker, foe, cmd, {
+          slashObj,
+          dmgMult: foe.id === defender.id ? 1.0 : 0.78,
+        });
+      });
+      return;
+    }
+
+    this._executeSingleStrike(attacker, defender, cmd, { isOffhand: false, hand: 0, dmgMult: 1.0 });
+
+    if (w.archetype === 'dual_sicae') {
+      this.pendingStrikes.push({
+        attackerId: attacker.id,
+        defenderId: defender.id,
+        cmd,
+        timer: 0.16,
+      });
+    }
+  }
+
+  _executeSingleStrike(attacker, defender, cmd, { isOffhand = false, hand = 0, dmgMult = 1.0, forceImpale = false } = {}) {
+    const w = attacker.source.weapon;
+    const arch = w.archetype;
+    let animDur = 0.30;
+    let style = 'gladius_cut';
+    let color = cmd === 'finish' ? '#ff6a4d' : '#fff1d0';
+
+    if (arch === 'spear') {
+      animDur = 0.34;
+      style = 'spear_thrust';
+      color = forceImpale ? '#ffcf5c' : '#f0f6ff';
+    } else if (arch === 'trident_net') {
+      animDur = 0.34;
+      style = 'trident_stab';
+      color = '#9be8ff';
+    } else if (arch === 'dual_sicae') {
+      animDur = 0.24;
+      style = 'sica_x';
+      color = isOffhand ? '#ff917a' : '#ffdfcf';
+    } else if (arch === 'daggers') {
+      animDur = 0.22;
+      style = 'dagger_jab';
+      color = '#d9b8ff';
+    }
+
+    attacker.animState = 'strike';
+    attacker.animTimer = animDur;
+    attacker.animMaxTimer = animDur;
+    attacker.strikeHand = hand;
+    attacker.lastStrikeType = style;
+    attacker.facing = Math.atan2(defender.y - attacker.y, defender.x - attacker.x);
+
+    const isThrustStyle = style === 'spear_thrust' || style === 'trident_stab';
     const slashObj = {
       x: attacker.x + Math.cos(attacker.facing) * 16,
       y: attacker.y - 12 + Math.sin(attacker.facing) * 10,
       angle: attacker.facing,
-      radius: w.range * 0.78,
-      color: cmd === 'finish' ? '#ff6a4d' : '#fff1d0',
-      isThrust,
-      isHeavy,
+      radius: w.range * (isThrustStyle ? 0.92 : 0.85),
+      color,
+      style,
+      hand,
+      isThrust: isThrustStyle,
+      isHeavy: w.special === 'cleave_break' || cmd === 'finish' || forceImpale,
       isCrit: false,
-      timer: 0.28,
-      maxTimer: 0.28,
+      timer: animDur * 0.9,
+      maxTimer: animDur * 0.9,
     };
     this.slashArcs.push(slashObj);
 
-    // Block check
+    this._resolveHit(attacker, defender, cmd, { slashObj, isOffhand, dmgMult, forceImpale });
+  }
+
+  _resolveHit(attacker, defender, cmd, { slashObj = null, isOffhand = false, dmgMult = 1.0, forceImpale = false } = {}) {
+    if (defender.state !== 'alive') return;
+    const w = attacker.source.weapon;
+    const hitX = (attacker.x + defender.x) * 0.52;
+    const hitY = (attacker.y + defender.y) * 0.5 - 12;
+    const isHeavy = w.special === 'cleave_break' || cmd === 'finish' || forceImpale;
     const defCmd = defender.order?.command || 'attack';
+    const dist = Math.hypot(defender.x - attacker.x, defender.y - attacker.y) || 1;
+
+    // Velites innate Agile Sidestep Dodge
+    if (defender.source.weapon.archetype === 'daggers' && !forceImpale && defender.rootedTimer <= 0 && defender.staggerTimer <= 0) {
+      const dodgeChance = defCmd === 'defend' ? 0.30 : 0.22;
+      if (Math.random() < dodgeChance) {
+        const perpAng = attacker.facing + (Math.random() < 0.5 ? Math.PI / 2 : -Math.PI / 2);
+        this.afterimages.push({
+          x: defender.x,
+          y: defender.y,
+          facing: defender.facing,
+          source: defender.source,
+          team: defender.team,
+          color: '#6ce2f0',
+          timer: 0.32,
+          maxTimer: 0.32,
+        });
+        const sidestepped = this._clampInsideArena(defender.x + Math.cos(perpAng) * 18, defender.y + Math.sin(perpAng) * 18);
+        defender.x = sidestepped.x;
+        defender.y = sidestepped.y;
+        audio.playNetCast();
+        this.floatingNumbers.push({ x: defender.x, y: defender.y - 38, text: t('floatDodge'), color: '#c7a6ff', vy: -30, timer: 0.85, maxTimer: 0.85 });
+        return;
+      }
+    }
+
+    // Block check
     let blockChance = defender.derived.blockChance;
     if (defCmd === 'defend') blockChance += 34;
     else if (defCmd === 'hold') blockChance += 18;
     else if (defCmd === 'finish') blockChance -= 25;
     if (w.special === 'cleave_break') blockChance -= 18; // Two-handed axe crushes shields
-    if (defender.rootedTimer > 0) blockChance -= 22;
     if (this.ruleId === 'blood_sand') blockChance -= 20;
+
+    // Murmillo Shield Wall aura for nearby allies
+    const shieldWallBuddy = this.units.find((ally) => (
+      ally.team === defender.team
+      && ally.state === 'alive'
+      && ally.id !== defender.id
+      && ally.source.weapon.archetype === 'gladius'
+      && (ally.order?.command === 'hold' || ally.order?.command === 'defend')
+      && Math.hypot(ally.x - defender.x, ally.y - defender.y) <= 65
+    ));
+    if (shieldWallBuddy) blockChance += 15;
+
     if (this.ruleId === 'chained_pairs') {
       const chain = this.chains.find((c) => c.intact && (c.aId === defender.id || c.bId === defender.id));
       if (chain) {
@@ -712,48 +944,101 @@ export class CombatSimulation {
       }
     }
 
-    if (Math.random() * 100 < Math.max(4, blockChance)) {
-      defender.shieldRaiseTimer = 0.32;
-      defender.animState = 'block';
-      defender.animTimer = 0.22;
-      defender.animMaxTimer = 0.22;
-      defender.hitRecoilX = Math.cos(attacker.facing) * 5;
-      defender.hitRecoilY = Math.sin(attacker.facing) * 3;
-      audio.playShieldBlock();
-      this._spawnSparks(hitX, hitY, 12, attacker.facing + Math.PI);
-      this.hitFlashes.push({ x: hitX, y: hitY, color: '#b9dcff', core: '#ffffff', radius: 18, rays: 6, timer: 0.14, maxTimer: 0.14 });
-      this.impactRings.push({ x: hitX, y: hitY, r: 6, maxR: 30, color: '#cfe6ff', timer: 0.22, maxTimer: 0.22 });
-      this._triggerImpactFeel(2.4, 0.09, 0);
-      this.floatingNumbers.push({ x: defender.x, y: defender.y - 36, text: t('floatBlock'), color: '#b9d4e8', vy: -26, timer: 0.85, maxTimer: 0.85 });
+    // Retiarius weighted net completely disables blocking
+    if (defender.rootedTimer > 0) blockChance = 0;
 
-      // Murmillo shield bash counter
-      if (defender.source.weapon.special === 'shield_bash' && Math.random() < 0.38) {
-        attacker.staggerTimer = 0.45;
-        this.impactRings.push({ x: attacker.x, y: attacker.y - 12, r: 6, maxR: 36, color: '#f2be5c', timer: 0.24, maxTimer: 0.24 });
-        this._triggerImpactFeel(4.8, 0.15, 0.03);
-        this.floatingNumbers.push({ x: attacker.x, y: attacker.y - 42, text: t('floatBashed'), color: '#f2be5c', vy: -28, timer: 0.85, maxTimer: 0.85 });
+    let blockBypassMult = 1.0;
+    if (blockChance > 0 && Math.random() * 100 < Math.max(4, blockChance)) {
+      if (w.archetype === 'heavy_axe' && Math.random() < 0.5) {
+        // Heavy Axe Guard Shatter: breaks right through the shield!
+        blockBypassMult = 0.55;
+        defender.staggerTimer = Math.max(defender.staggerTimer, 0.6);
+        const pushed = this._clampInsideArena(defender.x + Math.cos(attacker.facing) * 16, defender.y + Math.sin(attacker.facing) * 16);
+        defender.x = pushed.x;
+        defender.y = pushed.y;
+        audio.playSwordHit(true);
+        this._spawnSparks(hitX, hitY, 14, attacker.facing);
+        this.impactRings.push({ x: hitX, y: hitY, r: 6, maxR: 42, color: '#ff944d', timer: 0.28, maxTimer: 0.28 });
+        this._triggerImpactFeel(6.2, 0.16, 0.04);
+        this.floatingNumbers.push({ x: defender.x, y: defender.y - 52, text: t('floatGuardBreak'), color: '#ff9d52', vy: -32, timer: 1.0, maxTimer: 1.0 });
+      } else {
+        defender.shieldRaiseTimer = 0.32;
+        defender.animState = 'block';
+        defender.animTimer = 0.22;
+        defender.animMaxTimer = 0.22;
+        defender.hitRecoilX = Math.cos(attacker.facing) * 5;
+        defender.hitRecoilY = Math.sin(attacker.facing) * 3;
+        audio.playShieldBlock();
+        this._spawnSparks(hitX, hitY, 12, attacker.facing + Math.PI);
+        this.hitFlashes.push({ x: hitX, y: hitY, color: '#b9dcff', core: '#ffffff', radius: 18, rays: 6, timer: 0.14, maxTimer: 0.14 });
+        this.impactRings.push({ x: hitX, y: hitY, r: 6, maxR: 30, color: '#cfe6ff', timer: 0.22, maxTimer: 0.22 });
+        this._triggerImpactFeel(2.4, 0.09, 0);
+        this.floatingNumbers.push({ x: defender.x, y: defender.y - 36, text: t('floatBlock'), color: '#b9d4e8', vy: -26, timer: 0.85, maxTimer: 0.85 });
+
+        // Murmillo Shield Slam on block
+        if (defender.source.weapon.archetype === 'gladius') {
+          const slamChance = (defCmd === 'defend' || defCmd === 'hold') ? 1.0 : 0.45;
+          if (Math.random() < slamChance) {
+            defender.shieldSlamTimer = 0.28;
+            defender.facing = Math.atan2(attacker.y - defender.y, attacker.x - defender.x);
+            const shoved = this._clampInsideArena(attacker.x + Math.cos(defender.facing) * 24, attacker.y + Math.sin(defender.facing) * 24);
+            attacker.x = shoved.x;
+            attacker.y = shoved.y;
+            attacker.staggerTimer = Math.max(attacker.staggerTimer, 0.65);
+            attacker.hp -= 6;
+            defender.damageDealt += 6;
+            this.shieldWaves.push({ x: defender.x, y: defender.y - 10, angle: defender.facing, r: 16, maxR: 48, timer: 0.24, maxTimer: 0.24 });
+            this.impactRings.push({ x: attacker.x, y: attacker.y - 12, r: 6, maxR: 36, color: '#f2be5c', timer: 0.24, maxTimer: 0.24 });
+            this._triggerImpactFeel(4.8, 0.15, 0.03);
+            this.floatingNumbers.push({ x: attacker.x, y: attacker.y - 42, text: `${t('floatBashed')} -6`, color: '#f2be5c', vy: -28, timer: 0.9, maxTimer: 0.9 });
+            if (attacker.hp <= 0) {
+              this._downUnit(attacker, defender, t('struckDownBy', { name: defender.source.name }));
+            }
+          }
+        }
+        return;
       }
-      return;
     }
 
     // Damage calculation (0.78 pacing factor for longer tactical clashes)
-    let dmg = attacker.derived.damage * 0.78 * (0.88 + Math.random() * 0.24);
+    let dmg = attacker.derived.damage * 0.78 * dmgMult * blockBypassMult * (0.88 + Math.random() * 0.24);
     if (this.ruleId === 'blood_sand') dmg *= 1.25;
     if (cmd === 'finish') dmg *= 1.32;
     if (defCmd === 'finish') dmg *= 1.25;
-    if (w.special === 'backstab' && defender.targetId !== attacker.id) dmg *= 1.38;
+
+    let isBackstab = false;
+    if (w.archetype === 'daggers') {
+      const cosAng = (Math.cos(defender.facing) * (attacker.x - defender.x) + Math.sin(defender.facing) * (attacker.y - defender.y)) / dist;
+      if (cosAng < -0.2 || defender.targetId !== attacker.id) {
+        dmg *= 1.42;
+        isBackstab = true;
+        defender.staggerTimer = Math.max(defender.staggerTimer, 0.35);
+      }
+    }
+
+    let isSkewer = false;
+    if (w.archetype === 'trident_net' && defender.rootedTimer > 0) {
+      isSkewer = true;
+      defender.staggerTimer = Math.max(defender.staggerTimer, 0.45);
+      const yanked = this._clampInsideArena(defender.x - Math.cos(attacker.facing) * 8, defender.y - Math.sin(attacker.facing) * 8);
+      defender.x = yanked.x;
+      defender.y = yanked.y;
+    }
+
     if (w.passiveId === 'execute' && defender.hp / Math.max(1, defender.maxHp) < 0.45) dmg *= 1.35;
 
     let critChance = attacker.derived.critChance + (cmd === 'finish' ? 12 : 0);
     const isCrit = Math.random() * 100 < critChance;
     if (isCrit) {
       dmg *= (this.ruleId === 'heavy_mist' ? 1.8 : 1.55);
-      slashObj.isCrit = true;
-      slashObj.color = '#ffcf5c';
+      if (slashObj) {
+        slashObj.isCrit = true;
+        slashObj.color = '#ffcf5c';
+      }
     }
 
-    const mitigation = w.special === 'cleave_break' ? defender.derived.armorMitigation * 0.55 : defender.derived.armorMitigation;
-    let finalDmg = Math.max(4, Math.round(dmg - mitigation * 0.48));
+    const mitigation = isSkewer ? 0 : w.special === 'cleave_break' ? defender.derived.armorMitigation * 0.55 : defender.derived.armorMitigation;
+    let finalDmg = Math.max(isOffhand ? 2 : 4, Math.round(dmg - mitigation * 0.48));
     if (defender.source.armor?.passiveId === 'unbroken' && defender.hp / Math.max(1, defender.maxHp) < 0.4) {
       finalDmg = Math.max(3, Math.round(finalDmg * 0.75));
     }
@@ -776,33 +1061,52 @@ export class CombatSimulation {
       this.floatingNumbers.push({ x: attacker.x, y: attacker.y - 44, text: `+${heal}`, color: '#6ee684', vy: -26, timer: 0.75, maxTimer: 0.75 });
     }
     if (w.passiveId === 'thunder' && Math.random() < 0.25) {
-      defender.staggerTimer = 0.45;
+      defender.staggerTimer = Math.max(defender.staggerTimer, 0.45);
       this._spawnSparks(defender.x, defender.y - 12, 8);
     }
 
-    // Knockback
-    const kb = w.special === 'cleave_break' || isCrit ? 12 : 6;
-    defender.x += Math.cos(attacker.facing) * kb;
-    defender.y += Math.sin(attacker.facing) * kb;
+    // Class Knockback / Pushback
+    if (forceImpale) {
+      defender.staggerTimer = Math.max(defender.staggerTimer, 0.75);
+      const impaled = this._clampInsideArena(defender.x + Math.cos(attacker.facing) * 22, defender.y + Math.sin(attacker.facing) * 22);
+      defender.x = impaled.x;
+      defender.y = impaled.y;
+    } else if (!isSkewer) {
+      const kb = (w.archetype === 'spear' && dist >= 54) ? 14 : (w.special === 'cleave_break' || isCrit) ? 12 : 6;
+      const pushed = this._clampInsideArena(defender.x + Math.cos(attacker.facing) * kb, defender.y + Math.sin(attacker.facing) * kb);
+      defender.x = pushed.x;
+      defender.y = pushed.y;
+    }
 
-    // Special effects: bleed & spear brace
-    if ((w.special === 'bleed' && Math.random() < 0.48) || (this.ruleId === 'blood_sand' && Math.random() < 0.25)) {
-      defender.bleedTimer = 4.0;
-      defender.bleedDps = 2.4;
-      this.floatingNumbers.push({ x: defender.x, y: defender.y - 52, text: t('floatBleed'), color: '#e84848', vy: -26, timer: 0.9, maxTimer: 0.9 });
+    // Stacking Bleed (Dimachaerus) & Spear Hold Brace
+    if ((w.special === 'bleed' && Math.random() < 0.5) || (this.ruleId === 'blood_sand' && Math.random() < 0.25)) {
+      defender.bleedStacks = Math.min(3, (defender.bleedStacks || 0) + 1);
+      defender.bleedTimer = 4.2;
+      defender.bleedDps = 2.1 * defender.bleedStacks;
+      const bleedTxt = defender.bleedStacks > 1 ? `${t('floatBleed')} ×${defender.bleedStacks}` : t('floatBleed');
+      this.floatingNumbers.push({ x: defender.x, y: defender.y - 52, text: bleedTxt, color: '#e84848', vy: -26, timer: 0.9, maxTimer: 0.9 });
     }
     if (w.special === 'brace_reach' && defCmd === 'attack' && attacker.order?.command === 'hold') {
-      defender.staggerTimer = 0.5;
+      defender.staggerTimer = Math.max(defender.staggerTimer, 0.5);
     }
 
-    audio.playSwordHit(isCrit || w.special === 'cleave_break');
+    if (forceImpale) {
+      this.floatingNumbers.push({ x: defender.x, y: defender.y - 54, text: t('floatImpaled'), color: '#ffcf5c', vy: -32, timer: 0.95, maxTimer: 0.95 });
+    } else if (isBackstab) {
+      this.floatingNumbers.push({ x: defender.x, y: defender.y - 54, text: t('floatBackstab'), color: '#d58cff', vy: -32, timer: 0.95, maxTimer: 0.95 });
+    } else if (isSkewer) {
+      this.impactRings.push({ x: hitX, y: hitY, r: 5, maxR: 40, color: '#79d2de', timer: 0.26, maxTimer: 0.26 });
+      this.floatingNumbers.push({ x: defender.x, y: defender.y - 54, text: t('floatSkewer'), color: '#79d2de', vy: -32, timer: 0.95, maxTimer: 0.95 });
+    }
+
+    audio.playSwordHit(isCrit || w.special === 'cleave_break' || forceImpale);
     this.hitFlashes.push({
       x: hitX,
       y: hitY,
-      color: isCrit ? '#ffd45c' : '#ff4d3d',
+      color: isBackstab ? '#c86cff' : isCrit ? '#ffd45c' : '#ff4d3d',
       core: '#fff9e6',
-      radius: isCrit ? 30 : isHeavy ? 22 : 16,
-      rays: isCrit ? 8 : 5,
+      radius: isCrit ? 30 : isHeavy ? 22 : isOffhand ? 13 : 16,
+      rays: isCrit ? 8 : isOffhand ? 4 : 5,
       timer: isCrit ? 0.18 : 0.13,
       maxTimer: isCrit ? 0.18 : 0.13,
     });
@@ -810,21 +1114,21 @@ export class CombatSimulation {
       x: hitX,
       y: hitY,
       r: 5,
-      maxR: isCrit ? 48 : isHeavy ? 34 : 24,
+      maxR: isCrit ? 48 : isHeavy ? 34 : isOffhand ? 20 : 24,
       color: isCrit ? '#ffcf5c' : '#e33b2e',
       timer: isCrit ? 0.28 : 0.2,
       maxTimer: isCrit ? 0.28 : 0.2,
     });
-    this._spawnBlood(defender.x, defender.y, isCrit ? 18 : isHeavy ? 13 : 9, attacker.facing, isCrit ? 1.45 : isHeavy ? 1.2 : 1.0);
+    this._spawnBlood(defender.x, defender.y, isCrit ? 18 : isHeavy ? 13 : isOffhand ? 6 : 9, attacker.facing, isCrit ? 1.45 : isHeavy ? 1.2 : 1.0);
     if (isCrit || isHeavy) {
       this._spawnSparks(hitX, hitY, isCrit ? 12 : 6, attacker.facing);
     }
-    this._triggerImpactFeel(isCrit ? 7.5 : isHeavy ? 4.5 : 2.6, isCrit ? 0.2 : 0.11, isCrit ? 0.045 : isHeavy ? 0.025 : 0);
+    this._triggerImpactFeel(isCrit ? 7.5 : isHeavy ? 4.5 : isOffhand ? 1.8 : 2.6, isCrit ? 0.2 : 0.11, isCrit ? 0.045 : isHeavy ? 0.025 : 0);
     this.floatingNumbers.push({
       x: defender.x + (Math.random() * 14 - 7),
-      y: defender.y - 34,
+      y: defender.y - (isOffhand ? 24 : 34),
       text: isCrit ? t('floatCrit', { dmg: finalDmg }) : `-${finalDmg}`,
-      color: isCrit ? '#ffcf5c' : '#ff7a70',
+      color: isCrit ? '#ffcf5c' : isOffhand ? '#ffa99e' : '#ff7a70',
       isCrit,
       vy: isCrit ? -48 : -34,
       timer: isCrit ? 1.15 : 0.95,
@@ -999,6 +1303,14 @@ export class CombatSimulation {
     for (let i = this.impactRings.length - 1; i >= 0; i--) {
       this.impactRings[i].timer -= dt;
       if (this.impactRings[i].timer <= 0) this.impactRings.splice(i, 1);
+    }
+    for (let i = this.afterimages.length - 1; i >= 0; i--) {
+      this.afterimages[i].timer -= dt;
+      if (this.afterimages[i].timer <= 0) this.afterimages.splice(i, 1);
+    }
+    for (let i = this.shieldWaves.length - 1; i >= 0; i--) {
+      this.shieldWaves[i].timer -= dt;
+      if (this.shieldWaves[i].timer <= 0) this.shieldWaves.splice(i, 1);
     }
     for (let i = this.floatingNumbers.length - 1; i >= 0; i--) {
       const fn = this.floatingNumbers[i];

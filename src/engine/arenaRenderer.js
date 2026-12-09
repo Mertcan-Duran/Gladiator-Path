@@ -192,6 +192,39 @@ export function renderArena(canvas, sim, { selectedUnitIds = [], hoverUnitId = n
     }
   }
 
+  // Selected gladiator weapon range ellipses on arena sand
+  for (const u of sim.units) {
+    if (u.state !== 'alive' || !selectedUnitIds.includes(u.id)) continue;
+    const rng = u.source.weapon.range || 48;
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(u.x, u.y + 8, rng, rng * 0.62, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(242, 201, 109, 0.24)';
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([6, 6]);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Velites dash/dodge ghost afterimages
+  if (sim.afterimages) {
+    for (const ai of sim.afterimages) {
+      const p = Math.max(0, ai.timer / Math.max(0.01, ai.maxTimer));
+      ctx.save();
+      ctx.globalAlpha = p * 0.45;
+      ctx.translate(ai.x, ai.y);
+      ctx.fillStyle = ai.color || '#9c78f2';
+      ctx.beginPath();
+      ctx.ellipse(0, 10, 12, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillRect(-7, -18, 14, 20);
+      ctx.beginPath();
+      ctx.arc(0, -25, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
   // Sort units by Y for genuine 2.5D depth overlap (downed first, then standing)
   const sortedUnits = [...sim.units].sort((a, b) => {
     if (a.state !== 'alive' && b.state === 'alive') return -1;
@@ -209,7 +242,7 @@ export function renderArena(canvas, sim, { selectedUnitIds = [], hoverUnitId = n
     });
   }
 
-  // Expanding impact shockwave rings
+  // Expanding impact shockwave rings & Murmillo shield slam waves
   if (sim.impactRings) {
     for (const ring of sim.impactRings) {
       const p = Math.max(0, ring.timer / Math.max(0.01, ring.maxTimer));
@@ -224,20 +257,42 @@ export function renderArena(canvas, sim, { selectedUnitIds = [], hoverUnitId = n
       ctx.restore();
     }
   }
+  if (sim.shieldWaves) {
+    for (const sw of sim.shieldWaves) {
+      const p = Math.max(0, sw.timer / Math.max(0.01, sw.maxTimer));
+      const r = sw.r + (sw.maxR - sw.r) * (1 - p);
+      ctx.save();
+      ctx.globalAlpha = p * 0.9;
+      ctx.strokeStyle = '#f5ca64';
+      ctx.lineWidth = 5 * p + 1.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(sw.x, sw.y, r, sw.angle - 0.75, sw.angle + 0.75);
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.8 * p;
+      ctx.beginPath();
+      ctx.arc(sw.x, sw.y, r * 0.88, sw.angle - 0.55, sw.angle + 0.55);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
 
-  // Multi-layer slash arcs & spear thrusts
+  // Per-weapon bespoke slash & thrust VFX
   for (const s of sim.slashArcs) {
     const p = Math.max(0, s.timer / Math.max(0.01, s.maxTimer));
     const prog = 1 - p;
+    const style = s.style || (s.isThrust ? 'spear_thrust' : 'gladius_cut');
     ctx.save();
     ctx.lineCap = 'round';
-    if (s.isThrust) {
-      const len = s.radius * (0.65 + 0.45 * prog);
+
+    if (style === 'spear_thrust') {
+      const len = s.radius * (0.6 + 0.48 * prog);
       const ex = s.x + Math.cos(s.angle) * len;
       const ey = s.y + Math.sin(s.angle) * len;
-      ctx.globalAlpha = p * 0.65;
-      ctx.strokeStyle = s.color;
-      ctx.lineWidth = (s.isCrit ? 10 : 7) * p + 1;
+      ctx.globalAlpha = p * 0.7;
+      ctx.strokeStyle = s.isCrit ? '#ffcf5c' : s.color;
+      ctx.lineWidth = (s.isCrit ? 10 : 7) * p + 1.2;
       ctx.beginPath();
       ctx.moveTo(s.x, s.y);
       ctx.lineTo(ex, ey);
@@ -245,26 +300,113 @@ export function renderArena(canvas, sim, { selectedUnitIds = [], hoverUnitId = n
 
       ctx.globalAlpha = p;
       ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2.5 * p + 0.6;
+      ctx.lineWidth = 2.6 * p + 0.8;
       ctx.beginPath();
-      ctx.moveTo(s.x + Math.cos(s.angle) * 6, s.y + Math.sin(s.angle) * 6);
+      ctx.moveTo(s.x + Math.cos(s.angle) * 8, s.y + Math.sin(s.angle) * 8);
       ctx.lineTo(ex, ey);
       ctx.stroke();
-    } else {
-      const startAng = s.angle - 1.05;
-      const endAng = startAng + 2.1 * Math.min(1, prog * 1.35 + 0.25);
+
+      // Silver spear-tip diamond glint
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(ex, ey, 3.2 * p + 1, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (style === 'trident_stab') {
+      const len = s.radius * (0.62 + 0.45 * prog);
+      const px = -Math.sin(s.angle);
+      const py = Math.cos(s.angle);
+      [-5, 0, 5].forEach((off) => {
+        const sx = s.x + px * off;
+        const sy = s.y + py * off;
+        const ex = sx + Math.cos(s.angle) * (off === 0 ? len : len * 0.9);
+        const ey = sy + Math.sin(s.angle) * (off === 0 ? len : len * 0.9);
+        ctx.globalAlpha = p * (off === 0 ? 0.95 : 0.72);
+        ctx.strokeStyle = off === 0 ? '#ffffff' : s.color;
+        ctx.lineWidth = (off === 0 ? 3.2 : 2.0) * p + 0.6;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(ex, ey);
+        ctx.stroke();
+      });
+    } else if (style === 'axe_cleave') {
+      const startAng = s.angle - 1.13;
+      const endAng = startAng + 2.26 * Math.min(1, prog * 1.4 + 0.22);
       ctx.globalAlpha = p * 0.55;
+      ctx.strokeStyle = s.isCrit ? '#ffd45c' : s.color;
+      ctx.lineWidth = 14 * p + 2.2;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.radius, startAng, endAng);
+      ctx.stroke();
+
+      ctx.globalAlpha = p * 0.95;
+      ctx.strokeStyle = '#fff6e0';
+      ctx.lineWidth = 4.2 * p + 0.8;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.radius * 0.96, startAng + 0.12, endAng);
+      ctx.stroke();
+    } else if (style === 'sica_x') {
+      const sweepDir = s.hand === 1 ? -1 : 1;
+      const startAng = s.angle - 0.95 * sweepDir;
+      const endAng = startAng + 1.9 * sweepDir * Math.min(1, prog * 1.45 + 0.25);
+      ctx.globalAlpha = p * 0.65;
+      ctx.strokeStyle = s.isCrit ? '#ffd45c' : s.color;
+      ctx.lineWidth = 7.5 * p + 1.2;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.radius, startAng, endAng, sweepDir < 0);
+      ctx.stroke();
+
+      ctx.globalAlpha = p;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.4 * p + 0.6;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.radius * 0.95, startAng + 0.1 * sweepDir, endAng, sweepDir < 0);
+      ctx.stroke();
+    } else if (style === 'dagger_jab') {
+      [-0.16, 0.16].forEach((dAng, idx) => {
+        const ang = s.angle + dAng;
+        const len = s.radius * (0.7 + 0.45 * prog) * (idx === 1 ? 0.92 : 1.0);
+        const ex = s.x + Math.cos(ang) * len;
+        const ey = s.y + Math.sin(ang) * len;
+        ctx.globalAlpha = p * 0.72;
+        ctx.strokeStyle = s.isCrit ? '#ffcf5c' : s.color;
+        ctx.lineWidth = 4.5 * p + 0.8;
+        ctx.beginPath();
+        ctx.moveTo(s.x, s.y);
+        ctx.lineTo(ex, ey);
+        ctx.stroke();
+        ctx.globalAlpha = p;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.8 * p + 0.4;
+        ctx.beginPath();
+        ctx.moveTo(s.x + Math.cos(ang) * 4, s.y + Math.sin(ang) * 4);
+        ctx.lineTo(ex, ey);
+        ctx.stroke();
+      });
+    } else {
+      // Gladius disciplined cut + short thrust
+      const startAng = s.angle - 0.85;
+      const endAng = startAng + 1.7 * Math.min(1, prog * 1.35 + 0.25);
+      ctx.globalAlpha = p * 0.6;
       ctx.strokeStyle = s.color;
-      ctx.lineWidth = (s.isCrit ? 12 : s.isHeavy ? 9 : 6.5) * p + 1.5;
+      ctx.lineWidth = (s.isCrit ? 11 : 7) * p + 1.4;
       ctx.beginPath();
       ctx.arc(s.x, s.y, s.radius, startAng, endAng);
       ctx.stroke();
 
       ctx.globalAlpha = p * 0.95;
       ctx.strokeStyle = s.isCrit ? '#fff8d6' : '#ffffff';
-      ctx.lineWidth = (s.isCrit ? 3.5 : 2.2) * p + 0.5;
+      ctx.lineWidth = (s.isCrit ? 3.4 : 2.2) * p + 0.5;
       ctx.beginPath();
-      ctx.arc(s.x, s.y, s.radius * 0.96, startAng + 0.15, endAng);
+      ctx.arc(s.x, s.y, s.radius * 0.96, startAng + 0.12, endAng);
+      ctx.stroke();
+
+      const len = s.radius * (0.55 + 0.4 * prog);
+      ctx.globalAlpha = p * 0.85;
+      ctx.strokeStyle = '#fff5d6';
+      ctx.lineWidth = 2.0 * p;
+      ctx.beginPath();
+      ctx.moveTo(s.x, s.y);
+      ctx.lineTo(s.x + Math.cos(s.angle) * len, s.y + Math.sin(s.angle) * len);
       ctx.stroke();
     }
     ctx.restore();
@@ -531,6 +673,17 @@ function drawStandingBody(ctx, u, g, scale, isSelected, isHovered, isTargeted, t
   }
   ctx.stroke();
 
+  // Murmillo Shield Wall tactical barrier arc when Defending or Holding
+  if (g.weapon.archetype === 'gladius' && (u.order?.command === 'hold' || u.order?.command === 'defend')) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(242, 201, 109, 0.58)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(x, y - 4, 26 * scale, u.facing - 0.85, u.facing + 0.85);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   const dir = Math.cos(u.facing) >= 0 ? 1 : -1;
   const stride = u.animState === 'move' ? Math.sin(u.walkPhase) * 4.5 : 0;
   const strikeProgress = u.animState === 'strike'
@@ -599,7 +752,12 @@ function drawStandingBody(ctx, u, g, scale, isSelected, isHovered, isTargeted, t
   drawHelmet(ctx, g.armor.helmetStyle, dir, g.isBoss, u.team);
 
   // Weapon & Offhand
-  drawWeaponAndShield(ctx, g.weapon.archetype, dir, strikeProgress, u.shieldRaiseTimer > 0);
+  drawWeaponAndShield(ctx, g.weapon.archetype, dir, strikeProgress, u.shieldRaiseTimer > 0, {
+    hand: u.strikeHand || 0,
+    shieldSlam: u.shieldSlamTimer > 0,
+    netCasting: u.netCastTimer > 0,
+    braced: g.weapon.archetype === 'spear' && (u.order?.command === 'hold' || u.order?.command === 'defend'),
+  });
 
   // Rooted Retiarius Net overlay
   if (u.rootedTimer > 0) {
@@ -662,28 +820,62 @@ function drawHelmet(ctx, style, dir, isBoss, team) {
   }
 }
 
-function drawWeaponAndShield(ctx, arch, dir, strikeProgress, blocking) {
+function drawWeaponAndShield(ctx, arch, dir, strikeProgress, blocking, opts = {}) {
+  const { hand = 0, shieldSlam = false, netCasting = false, braced = false } = opts;
   let swing = -0.2 * dir;
   let thrustOffset = 0;
+  let offSwing = 0.25 * dir;
+
   if (strikeProgress >= 0) {
-    if (arch === 'spear' || arch === 'trident_net') {
-      swing = 0.45 * dir;
-      thrustOffset = Math.sin(strikeProgress * Math.PI) * 10;
+    if (arch === 'spear') {
+      swing = 1.25 * dir;
+      thrustOffset = Math.sin(strikeProgress * Math.PI) * 22;
+    } else if (arch === 'trident_net') {
+      swing = 1.15 * dir;
+      thrustOffset = Math.sin(strikeProgress * Math.PI) * 18;
+    } else if (arch === 'heavy_axe') {
+      // Dramatic overhead wind-up then wide crushing cleave
+      swing = strikeProgress < 0.35
+        ? (-0.3 - (strikeProgress / 0.35) * 1.15) * dir
+        : (-1.45 + ((strikeProgress - 0.35) / 0.65) * 3.1) * dir;
+      thrustOffset = Math.sin(strikeProgress * Math.PI) * 6;
+    } else if (arch === 'dual_sicae') {
+      const activeArc = strikeProgress < 0.25
+        ? (-0.25 - (strikeProgress / 0.25) * 0.55) * dir
+        : (-0.8 + ((strikeProgress - 0.25) / 0.75) * 2.15) * dir;
+      if (hand === 0) {
+        swing = activeArc;
+        offSwing = 0.45 * dir;
+      } else {
+        swing = -0.45 * dir;
+        offSwing = -activeArc * 0.9;
+      }
+      thrustOffset = Math.sin(strikeProgress * Math.PI) * 7;
+    } else if (arch === 'daggers') {
+      const doubleJab = Math.sin(strikeProgress * Math.PI * 2);
+      swing = (0.95 + doubleJab * 0.45) * dir;
+      offSwing = (0.95 - doubleJab * 0.45) * dir;
+      thrustOffset = Math.abs(doubleJab) * 9;
     } else {
-      // Wind back briefly then cleave forward smoothly
-      swing = strikeProgress < 0.3
-        ? (-0.2 - (strikeProgress / 0.3) * 0.45) * dir
-        : (-0.65 + ((strikeProgress - 0.3) / 0.7) * 1.8) * dir;
+      // Gladius crisp shield-line thrust-cut
+      swing = strikeProgress < 0.25
+        ? (-0.2 - (strikeProgress / 0.25) * 0.35) * dir
+        : (-0.55 + ((strikeProgress - 0.25) / 0.75) * 1.75) * dir;
+      thrustOffset = Math.sin(strikeProgress * Math.PI) * 8;
     }
+  } else if (braced) {
+    swing = 1.32 * dir;
+    thrustOffset = 4;
   }
 
-  // Offhand shield / second weapon
+  // Offhand shield / second weapon / weighted net
   if (arch === 'gladius' || arch === 'spear') {
     ctx.save();
-    ctx.translate(dir * (blocking ? 9 : 7), -11);
+    const shieldAdvance = shieldSlam ? 6 : blocking ? 3 : 0;
+    ctx.translate(dir * (7 + shieldAdvance), -11);
     ctx.fillStyle = arch === 'gladius' ? '#7d201c' : '#96763b';
-    ctx.strokeStyle = '#d8a74a';
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = shieldSlam ? '#fff2a6' : '#d8a74a';
+    ctx.lineWidth = shieldSlam ? 2.4 : 1.5;
     if (arch === 'gladius') {
       ctx.fillRect(-4, -9, 8, 18);
       ctx.strokeRect(-4, -9, 8, 18);
@@ -695,18 +887,53 @@ function drawWeaponAndShield(ctx, arch, dir, strikeProgress, blocking) {
     }
     ctx.restore();
   } else if (arch === 'trident_net') {
-    ctx.strokeStyle = '#d6c39c';
-    ctx.lineWidth = 1.5;
+    ctx.save();
+    ctx.translate(netCasting ? dir * 4 : -dir * 9, netCasting ? -16 : -8);
+    if (netCasting) ctx.rotate(dir * 1.2);
+    ctx.strokeStyle = netCasting ? '#9be8ff' : '#d6c39c';
+    ctx.lineWidth = netCasting ? 2.0 : 1.5;
     ctx.beginPath();
-    ctx.arc(-dir * 9, -8, 5, 0, Math.PI * 2);
+    ctx.arc(0, 0, netCasting ? 8 : 5, 0, Math.PI * 2);
     ctx.stroke();
+    ctx.restore();
+  }
+
+  // Offhand blade for dual_sicae & daggers
+  if (arch === 'dual_sicae') {
+    ctx.save();
+    ctx.translate(-dir * 7 + (hand === 1 ? dir * 8 : 0), -12);
+    ctx.rotate(offSwing);
+    ctx.strokeStyle = '#dce2e8';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(-dir * 4, -9, dir * 3, -17);
+    ctx.stroke();
+    ctx.restore();
+  } else if (arch === 'daggers') {
+    ctx.save();
+    ctx.translate(-dir * 7 + (strikeProgress >= 0 ? dir * (8 - thrustOffset * 0.4) : 0), -10);
+    ctx.rotate(offSwing);
+    ctx.fillStyle = '#dce2e8';
+    ctx.fillRect(-1.3, -12, 2.6, 11);
+    ctx.restore();
   }
 
   // Primary Weapon
   ctx.save();
   ctx.translate(dir * (8 + thrustOffset), -13);
   ctx.rotate(swing);
-  if (arch === 'spear' || arch === 'trident_net') {
+  if (arch === 'spear') {
+    ctx.strokeStyle = '#634328';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(0, 14); ctx.lineTo(0, -28);
+    ctx.stroke();
+    ctx.fillStyle = '#dfe6ee';
+    ctx.beginPath();
+    ctx.moveTo(-3.2, -28); ctx.lineTo(0, -38); ctx.lineTo(3.2, -28);
+    ctx.fill();
+  } else if (arch === 'trident_net') {
     ctx.strokeStyle = '#634328';
     ctx.lineWidth = 2.6;
     ctx.beginPath();
@@ -714,28 +941,45 @@ function drawWeaponAndShield(ctx, arch, dir, strikeProgress, blocking) {
     ctx.stroke();
     ctx.fillStyle = '#cdd5de';
     ctx.beginPath();
-    ctx.moveTo(-3, -24); ctx.lineTo(0, -32); ctx.lineTo(3, -24);
+    ctx.moveTo(-2.5, -24); ctx.lineTo(0, -34); ctx.lineTo(2.5, -24);
     ctx.fill();
-    if (arch === 'trident_net') {
-      ctx.strokeStyle = '#cdd5de';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(-4, -24); ctx.lineTo(-4, -30);
-      ctx.moveTo(4, -24); ctx.lineTo(4, -30);
-      ctx.stroke();
-    }
+    ctx.strokeStyle = '#cdd5de';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-4.5, -23); ctx.lineTo(-4.5, -31);
+    ctx.moveTo(4.5, -23); ctx.lineTo(4.5, -31);
+    ctx.stroke();
   } else if (arch === 'heavy_axe') {
     ctx.strokeStyle = '#5c3c22';
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 3.2;
     ctx.beginPath();
-    ctx.moveTo(0, 10); ctx.lineTo(0, -20);
+    ctx.moveTo(0, 12); ctx.lineTo(0, -25);
     ctx.stroke();
     ctx.fillStyle = '#b4bcc4';
-    ctx.fillRect(0, -22, dir * 10, 9);
-  } else if (arch === 'dual_sicae' || arch === 'daggers') {
-    ctx.fillStyle = '#dce2e8';
-    ctx.fillRect(-1.5, -16, 3, 14);
-    ctx.fillRect(-dir * 16, -12, 3, 12);
+    ctx.beginPath();
+    ctx.moveTo(0, -25);
+    ctx.lineTo(dir * 12, -29);
+    ctx.quadraticCurveTo(dir * 14, -21, dir * 11, -14);
+    ctx.lineTo(0, -18);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#e6ecf2';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  } else if (arch === 'dual_sicae') {
+    ctx.strokeStyle = '#dce2e8';
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(dir * 4, -9, -dir * 2, -18);
+    ctx.stroke();
+    ctx.fillStyle = '#b88d3a';
+    ctx.fillRect(-3, -1, 6, 2.2);
+  } else if (arch === 'daggers') {
+    ctx.fillStyle = '#e2e8ef';
+    ctx.fillRect(-1.4, -13, 2.8, 12);
+    ctx.fillStyle = '#8b6de8';
+    ctx.fillRect(-3.2, -1.5, 6.4, 2.2);
   } else {
     // Gladius
     ctx.fillStyle = '#dde3ea';

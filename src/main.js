@@ -1,7 +1,7 @@
 /**
  * LUDUS SANGUINIS — Main Game Controller, State Store, Persistence, i18n & Screen Router.
  */
-import { createWeapon, createArmor } from './data/equipment.js';
+import { createWeapon, createArmor, WEAPON_ARCHETYPES } from './data/equipment.js';
 import { pickRandomEvent } from './data/events.js';
 import { getLang, setLang, t } from './data/i18n.js';
 import { createGladiator, initRelationships, advanceDayForRoster } from './engine/gladiator.js';
@@ -119,6 +119,13 @@ function loadSavedState() {
       delete parsed.resources.meds;
     }
     if (parsed.feastedThisStop === undefined) parsed.feastedThisStop = false;
+    const syncWeapon = (w) => {
+      if (w && w.slot === 'weapon' && WEAPON_ARCHETYPES[w.archetype]) {
+        w.range = WEAPON_ARCHETYPES[w.archetype].range;
+      }
+    };
+    parsed.gladiators.forEach((g) => syncWeapon(g.weapon));
+    if (Array.isArray(parsed.armory)) parsed.armory.forEach(syncWeapon);
     return parsed;
   } catch {
     return null;
