@@ -148,6 +148,7 @@ export class CombatSimulation {
       retreatTime: 0,
       lastStandTriggered: false,
       stepDistAccum: 0,
+      stepSide: 0,
       damageDealt: 0,
       killsThisMatch: 0,
     };
@@ -676,13 +677,27 @@ export class CombatSimulation {
       u.vy = (gdy / gDist) * moveSpeed;
       u.x += u.vx * dt;
       u.y += u.vy * dt;
-      u.walkPhase += dt * 7.5;
+      const stepDelta = moveSpeed * dt;
+      u.walkPhase += stepDelta * 0.165;
       if (u.animTimer <= 0) u.animState = 'move';
-      u.stepDistAccum += moveSpeed * dt;
-      if (u.stepDistAccum > 26) {
-        u.stepDistAccum = 0;
-        this.footprints.push({ x: u.x, y: u.y + 10, angle: u.facing, alpha: 0.25 });
-        if (this.footprints.length > 90) this.footprints.shift();
+      u.stepDistAccum += stepDelta;
+      if (u.stepDistAccum >= 20) {
+        u.stepDistAccum -= 20;
+        u.stepSide = u.stepSide ? 0 : 1;
+        const moveAng = Math.atan2(u.vy, u.vx);
+        const dirX = Math.cos(moveAng);
+        const dirY = Math.sin(moveAng);
+        const sideSign = u.stepSide ? 1 : -1;
+        const perpX = -dirY * sideSign * 4.2;
+        const perpY = dirX * sideSign * 2.4;
+        this.footprints.push({
+          x: u.x + perpX - dirX * 3,
+          y: u.y + 10 + perpY,
+          angle: moveAng,
+          alpha: 0.3,
+        });
+        if (this.footprints.length > 110) this.footprints.shift();
+        this._spawnFootstepDust(u, dirX, dirY, perpX, perpY);
       }
     } else {
       u.vx = 0;
@@ -1284,6 +1299,13 @@ export class CombatSimulation {
         p.vy += (p.gravity || 240) * dt;
         const drag = Math.pow(0.18, dt);
         p.vx *= drag;
+      } else if (p.kind === 'dust') {
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        const drag = Math.pow(0.08, dt);
+        p.vx *= drag;
+        p.vy = p.vy * drag - 10 * dt;
+        p.size += 7.5 * dt;
       } else {
         p.x += p.vx * dt;
         p.y += p.vy * dt;
@@ -1291,6 +1313,9 @@ export class CombatSimulation {
       }
       p.timer -= dt;
       if (p.timer <= 0) this.particles.splice(i, 1);
+    }
+    if (this.particles.length > 260) {
+      this.particles.splice(0, this.particles.length - 260);
     }
     for (let i = this.slashArcs.length - 1; i >= 0; i--) {
       this.slashArcs[i].timer -= dt;
@@ -1393,6 +1418,26 @@ export class CombatSimulation {
         gravity: 340,
         color: tones[Math.floor(Math.random() * tones.length)],
         size: 2.0 + Math.random() * 2.8,
+        timer,
+        maxTimer: timer,
+      });
+    }
+  }
+
+  _spawnFootstepDust(u, dirX, dirY, perpX, perpY) {
+    const isHeavy = u.source.armor?.armorClass === 'heavy' || u.source.isBoss;
+    const count = isHeavy ? 3 : 2;
+    const tones = ['#e2ca98', '#cca970', '#b38d54'];
+    for (let i = 0; i < count; i++) {
+      const timer = 0.34 + Math.random() * 0.18;
+      this.particles.push({
+        kind: 'dust',
+        x: u.x + perpX - dirX * 5 + (Math.random() - 0.5) * 3,
+        y: u.y + 11 + perpY + (Math.random() - 0.5) * 2,
+        vx: -dirX * (16 + Math.random() * 18) + (Math.random() - 0.5) * 14,
+        vy: -dirY * (6 + Math.random() * 8) - (10 + Math.random() * 14),
+        color: tones[Math.floor(Math.random() * tones.length)],
+        size: (isHeavy ? 3.0 : 2.4) + Math.random() * 1.8,
         timer,
         maxTimer: timer,
       });

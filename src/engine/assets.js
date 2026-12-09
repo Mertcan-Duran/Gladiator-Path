@@ -18,6 +18,18 @@ const SPRITE_PATHS = {
   boss: 'assets/sprites/boss_spiculus.png',
 };
 
+export const WALK_FRAME_COUNT = 6;
+
+const WALK_SPRITE_PATHS = {
+  gladius: 'assets/sprites/gladius_walk.png',
+  dual_sicae: 'assets/sprites/dual_sicae_walk.png',
+  spear: 'assets/sprites/spear_walk.png',
+  trident_net: 'assets/sprites/trident_net_walk.png',
+  heavy_axe: 'assets/sprites/heavy_axe_walk.png',
+  daggers: 'assets/sprites/daggers_walk.png',
+  boss: 'assets/sprites/boss_spiculus_walk.png',
+};
+
 const ICON_PATHS = {
   wpn_gladius: 'assets/icons/wpn_gladius.png',
   wpn_dual_sicae: 'assets/icons/wpn_dual_sicae.png',
@@ -48,6 +60,7 @@ export function loadGameAssets() {
   started = true;
   Object.values(BACKDROP_PATHS).forEach(preloadImage);
   Object.values(SPRITE_PATHS).forEach(preloadImage);
+  Object.values(WALK_SPRITE_PATHS).forEach(preloadImage);
   Object.values(ICON_PATHS).forEach(preloadImage);
 }
 
@@ -67,6 +80,22 @@ export function getGladiatorSprite(archetype, isBoss = false) {
   const path = getGladiatorSpriteUrl(archetype, isBoss);
   const img = preloadImage(path);
   return (img && img.complete && img.naturalWidth > 0) ? img : null;
+}
+
+export function getGladiatorWalkSheet(archetype, isBoss = false) {
+  const path = isBoss
+    ? WALK_SPRITE_PATHS.boss
+    : (WALK_SPRITE_PATHS[archetype] || WALK_SPRITE_PATHS.gladius);
+  const img = preloadImage(path);
+  if (img && img.complete && img.naturalWidth >= WALK_FRAME_COUNT * 32) {
+    return {
+      img,
+      frames: WALK_FRAME_COUNT,
+      frameW: Math.floor(img.naturalWidth / WALK_FRAME_COUNT),
+      frameH: img.naturalHeight,
+    };
+  }
+  return null;
 }
 
 export function getItemIconUrl(item) {

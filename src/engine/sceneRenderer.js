@@ -6,7 +6,7 @@
  */
 import { getLang } from '../data/i18n.js';
 import { audio } from './audio.js';
-import { getGladiatorSprite } from './assets.js';
+import { getGladiatorSprite, getGladiatorWalkSheet } from './assets.js';
 
 const SCENE_W = 900;
 const SCENE_H = 320;
@@ -113,7 +113,7 @@ function drawFlyingCoin(ctx, c) {
   ctx.restore();
 }
 
-function drawActorSprite(ctx, { x, y, dir = 1, skin = '#d5a87e', tunic = '#8c2222', armorClass = 'medium', helmetStyle = 'murmillo', weapon = 'gladius', spriteArchetype = null, isBoss = false, bob = 0, armPose = 0, kneeDrop = false, fallen = false, label = '', labelColor = '#f5e8cc', scale = 1.1 }) {
+function drawActorSprite(ctx, { x, y, dir = 1, skin = '#d5a87e', tunic = '#8c2222', armorClass = 'medium', helmetStyle = 'murmillo', weapon = 'gladius', spriteArchetype = null, isBoss = false, walking = false, walkPhase = 0, bob = 0, armPose = 0, kneeDrop = false, fallen = false, label = '', labelColor = '#f5e8cc', scale = 1.1 }) {
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(scale, scale);
@@ -125,18 +125,29 @@ function drawActorSprite(ctx, { x, y, dir = 1, skin = '#d5a87e', tunic = '#8c222
   ctx.fill();
 
   const pxSprite = spriteArchetype ? getGladiatorSprite(spriteArchetype, isBoss) : null;
-  if (pxSprite) {
+  const walkSheet = (walking && spriteArchetype) ? getGladiatorWalkSheet(spriteArchetype, isBoss) : null;
+  if (pxSprite || walkSheet) {
     ctx.imageSmoothingEnabled = false;
     const spSize = 56;
     ctx.save();
     if (fallen) {
       ctx.translate(0, 4);
       ctx.rotate(dir * Math.PI * 0.5);
-      ctx.drawImage(pxSprite, -spSize / 2, -spSize / 2, spSize, spSize);
-    } else {
-      const dy = kneeDrop ? 6 : Math.sin(bob) * 1.4;
-      ctx.translate(0, 13 + dy);
+      ctx.drawImage(pxSprite || walkSheet.img, -spSize / 2, -spSize / 2, spSize, spSize);
+    } else if (walkSheet && !kneeDrop) {
+      ctx.translate(0, 13);
       ctx.scale(dir, 1);
+      const normPhase = (((walkPhase || 0) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+      const frameIdx = Math.floor((normPhase / (Math.PI * 2)) * walkSheet.frames) % walkSheet.frames;
+      ctx.drawImage(
+        walkSheet.img,
+        frameIdx * walkSheet.frameW, 0, walkSheet.frameW, walkSheet.frameH,
+        -spSize / 2, -spSize, spSize, spSize
+      );
+    } else {
+      ctx.translate(0, 13 + (kneeDrop ? 6 : 0));
+      const breatheY = kneeDrop ? 1 : 1 + Math.sin(bob) * 0.014;
+      ctx.scale(dir, breatheY);
       ctx.drawImage(pxSprite, -spSize / 2, -spSize, spSize, spSize);
     }
     ctx.restore();
@@ -843,6 +854,8 @@ export function createPitBrawlScene(canvas, initialChamp) {
       helmetStyle: 'none',
       weapon: 'bare',
       spriteArchetype: champ?.weapon?.archetype || null,
+      walking: fightState === 'fighting' && !champKnee && !champFallen && (fightTimer < 0.6 || (fightTimer > 1.25 && fightTimer < 1.85)),
+      walkPhase: fightTimer * 12,
       bob: time * 5,
       armPose: champArm,
       kneeDrop: champKnee,
@@ -1663,6 +1676,8 @@ export function createCampusScene(canvas, gladiators = []) {
       let gx = 150 + idx * 62;
       let gy = 242 + (idx % 2) * 14;
       let armPose = 0;
+      let isWalking = false;
+      let walkPhase = 0;
 
       if (drillState === 'drilling') {
         if (drillKind === 'str') {
@@ -1673,6 +1688,8 @@ export function createCampusScene(canvas, gladiators = []) {
           gx = 150 + idx * 50 + p * 380;
           gy -= Math.abs(Math.sin(p * Math.PI * 3 + idx * 0.6)) * 34;
           armPose = -0.35;
+          isWalking = true;
+          walkPhase = drillTimer * 14;
         } else if (drillKind === 'dis') {
           armPose = -1.25; // Synchronized salute!
         }
@@ -1688,6 +1705,8 @@ export function createCampusScene(canvas, gladiators = []) {
         helmetStyle: g.armor?.helmetStyle || 'murmillo',
         weapon: g.weapon?.archetype || 'gladius',
         spriteArchetype: g.weapon?.archetype || 'gladius',
+        walking: isWalking,
+        walkPhase,
         bob: time * 3 + idx,
         armPose,
         label: g.name,

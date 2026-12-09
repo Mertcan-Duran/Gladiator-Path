@@ -7,7 +7,7 @@
 import { ARENA_W, ARENA_H, ARENA_CX, ARENA_CY, ARENA_RX, ARENA_RY } from './combatSim.js';
 import { getCommandLabel } from './obedience.js';
 import { getLang } from '../data/i18n.js';
-import { getBackdrop, getGladiatorSprite } from './assets.js';
+import { getBackdrop, getGladiatorSprite, getGladiatorWalkSheet } from './assets.js';
 
 let cachedBackdrop = null;
 
@@ -123,13 +123,14 @@ export function renderArena(canvas, sim, { selectedUnitIds = [], hoverUnitId = n
     drawCrowdAndBanners(ctx, sim.time, sim.crowdFavor, sim.school?.bannerColor || '#9e1b1b');
   }
 
-  // Footprints on sand
+  // Footprints on sand (Roman sandal heel + sole)
   for (const fp of sim.footprints) {
     ctx.save();
     ctx.translate(fp.x, fp.y);
     ctx.rotate(fp.angle);
-    ctx.fillStyle = `rgba(55, 34, 16, ${fp.alpha})`;
-    ctx.fillRect(-3, -2, 6, 3);
+    ctx.fillStyle = `rgba(82, 52, 24, ${fp.alpha})`;
+    ctx.fillRect(-3.5, -1.6, 2.5, 2.8);
+    ctx.fillRect(0.2, -2, 3.8, 3.6);
     ctx.restore();
   }
 
@@ -512,6 +513,17 @@ export function renderArena(canvas, sim, { selectedUnitIds = [], hoverUnitId = n
       ctx.lineTo(pt.x, pt.y);
       ctx.stroke();
       ctx.restore();
+    } else if (pt.kind === 'dust') {
+      const dx = Math.round(pt.x);
+      const dy = Math.round(pt.y);
+      const sz = Math.max(2, Math.round(pt.size));
+      ctx.save();
+      ctx.globalAlpha = p * 0.55;
+      ctx.fillStyle = pt.color || '#d6bb88';
+      ctx.fillRect(dx - Math.floor(sz / 2), dy - Math.floor(sz / 2), sz, sz);
+      ctx.globalAlpha = p * 0.32;
+      ctx.fillRect(dx - sz, dy - Math.floor(sz / 3), Math.max(2, Math.floor(sz * 0.7)), Math.max(2, Math.floor(sz * 0.7)));
+      ctx.restore();
     } else {
       ctx.save();
       ctx.globalAlpha = 0.85;
@@ -616,9 +628,12 @@ export function drawGladiator25D(ctx, u, opts = {}) {
   const y = u.y;
   const scale = g.isBoss ? 1.24 : 1.0;
 
-  // Ground shadow
+  // Ground shadow (anchored at ground plane, subtle stride width modulation)
+  const shadowStride = (u.state === 'alive' && u.animState === 'move')
+    ? 1 + Math.cos((u.walkPhase || 0) * 2) * 0.08
+    : 1;
   ctx.beginPath();
-  ctx.ellipse(x, y + 12 * scale, 16 * scale, 7 * scale, 0, 0, Math.PI * 2);
+  ctx.ellipse(x, y + 12 * scale, 16 * scale * shadowStride, 7 * scale, 0, 0, Math.PI * 2);
   ctx.fillStyle = 'rgba(0,0,0,0.42)';
   ctx.fill();
 
@@ -712,16 +727,32 @@ function drawStandingBody(ctx, u, g, scale, isSelected, isHovered, isTargeted, t
   const ry = u.hitRecoilY || 0;
   const tilt = u.hurtTilt || 0;
   const sprite = getGladiatorSprite(g.weapon.archetype, g.isBoss);
+  const walkSheet = u.animState === 'move' ? getGladiatorWalkSheet(g.weapon.archetype, g.isBoss) : null;
   const spriteSize = 68 * scale;
 
-  if (sprite) {
-    const stepBounce = u.animState === 'move' ? Math.abs(Math.sin(u.walkPhase)) * 3.5 : Math.sin(time * 2.5) * 0.7;
+  if (sprite || walkSheet) {
+    const idSeed = (u.id?.charCodeAt(u.id.length - 1) || 0) * 0.7;
+    const strikeTilt = strikeProgress >= 0 ? dir * Math.sin(strikeProgress * Math.PI) * 0.075 : 0;
+    const totalTilt = tilt + strikeTilt;
     ctx.save();
-    ctx.translate(x + lunge + rx, y + ry + 11 - stepBounce);
-    if (Math.abs(tilt) > 0.005) ctx.rotate(tilt);
-    ctx.scale(dir, 1);
+    ctx.translate(x + lunge + rx, y + ry + 11);
+    if (Math.abs(totalTilt) > 0.005) ctx.rotate(totalTilt);
     if (u.flashTimer > 0) ctx.filter = 'brightness(2.2)';
-    ctx.drawImage(sprite, -spriteSize / 2, -spriteSize + 4, spriteSize, spriteSize);
+
+    if (walkSheet) {
+      const normPhase = (((u.walkPhase || 0) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+      const frameIdx = Math.floor((normPhase / (Math.PI * 2)) * walkSheet.frames) % walkSheet.frames;
+      ctx.scale(dir, 1);
+      ctx.drawImage(
+        walkSheet.img,
+        frameIdx * walkSheet.frameW, 0, walkSheet.frameW, walkSheet.frameH,
+        -spriteSize / 2, -spriteSize + 4, spriteSize, spriteSize
+      );
+    } else {
+      const breatheY = u.animState === 'idle' ? 1 + Math.sin(time * 2.4 + idSeed) * 0.015 : 1;
+      ctx.scale(dir, breatheY);
+      ctx.drawImage(sprite, -spriteSize / 2, -spriteSize + 4, spriteSize, spriteSize);
+    }
     ctx.filter = 'none';
 
     if (u.shieldRaiseTimer > 0 || u.shieldSlamTimer > 0) {
@@ -1189,32 +1220,82 @@ export function renderLudusCourtyard(canvas, gladiators, selectedId, time = 0) {
   const alive = gladiators.filter((g) => g.alive);
   alive.forEach((g, idx) => {
     const span = pitRx * 1.25;
-    const cx = alive.length === 1
+    const baseX = alive.length === 1
       ? pitCx
       : (pitCx - span / 2) + (idx / Math.max(1, alive.length - 1)) * span;
-    const cy = pitCy + (idx % 2 === 0 ? -pitRy * 0.12 : pitRy * 0.22);
-    const bob = Math.sin(time * 2.5 + idx) * 1.5;
+    const baseY = pitCy + (idx % 2 === 0 ? -pitRy * 0.12 : pitRy * 0.22);
+
+    const injured = g.injuries && g.injuries.length > 0;
+    let gx = baseX;
+    const gy = baseY;
+    let facing = idx < alive.length / 2 ? 0 : Math.PI;
+    let animState = 'idle';
+    let walkPhase = 0;
+
+    if (!injured) {
+      const cycle = (time + idx * 2.1) % 7.0;
+      const patrolDist = 24;
+      if (cycle < 2.2) {
+        const p = cycle / 2.2;
+        gx = baseX - patrolDist * 0.5 + p * patrolDist;
+        facing = 0;
+        animState = 'move';
+        walkPhase = p * 12;
+      } else if (cycle < 3.5) {
+        gx = baseX + patrolDist * 0.5;
+        facing = 0;
+        animState = Math.sin(time * 3 + idx) > 0.88 ? 'strike' : 'idle';
+      } else if (cycle < 5.7) {
+        const p = (cycle - 3.5) / 2.2;
+        gx = baseX + patrolDist * 0.5 - p * patrolDist;
+        facing = Math.PI;
+        animState = 'move';
+        walkPhase = p * 12;
+      } else {
+        gx = baseX - patrolDist * 0.5;
+        facing = Math.PI;
+        animState = 'idle';
+      }
+
+      if (animState === 'move') {
+        const dirSign = facing === 0 ? 1 : -1;
+        for (let m = 0; m < 2; m++) {
+          const dustPhase = (walkPhase * 1.6 + m * 1.5) % 2.5;
+          if (dustPhase < 1.3) {
+            const dx = Math.round(gx - dirSign * (8 + dustPhase * 9));
+            const dy = Math.round(gy + 11 - dustPhase * 4 + (m ? -1 : 1));
+            const sz = m === 0 ? 3 : 2;
+            ctx.save();
+            ctx.globalAlpha = Math.max(0, 0.42 * (1 - dustPhase / 1.3));
+            ctx.fillStyle = m === 0 ? '#dfc592' : '#c6a268';
+            ctx.fillRect(dx, dy, sz, sz);
+            ctx.restore();
+          }
+        }
+      }
+    }
+
     const fakeUnit = {
       id: g.id,
       team: 'player',
       source: g,
-      x: cx,
-      y: cy + bob,
-      facing: idx < alive.length / 2 ? 0 : Math.PI,
+      x: gx,
+      y: gy,
+      facing,
       hp: g.hp,
       maxHp: g.maxHp,
       stamina: g.maxStamina,
       maxStamina: g.maxStamina,
       state: 'alive',
-      animState: g.injuries.length ? 'idle' : (Math.sin(time * 3 + idx) > 0.85 ? 'strike' : 'idle'),
-      walkPhase: time * 4,
+      animState,
+      walkPhase,
       flashTimer: 0,
       shieldRaiseTimer: 0,
       rootedTimer: 0,
       order: null,
     };
     drawGladiator25D(ctx, fakeUnit, { isSelected: g.id === selectedId, time });
-    hitboxes.push({ id: g.id, x: cx, y: cy, r: 34 });
+    hitboxes.push({ id: g.id, x: gx, y: gy, r: 34 });
   });
 
   return hitboxes;
