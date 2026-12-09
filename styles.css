@@ -1183,3 +1183,62 @@ h1, h2, h3, h4, .roman-title {
 .gear-item-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; max-height: 230px; overflow-y: auto; }
 .gear-item { cursor: grab; gap: 3px; justify-content: flex-start; }
 .gear-item.pending { outline: 2px solid var(--gold-bright); }
+
+/* Animated Gambling & Full-Page Encounter Dioramas */
+.encounter-shell {
+  max-width: 940px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.scene-stage-wrap {
+  width: 100%;
+  background: #0d0806;
+  border-radius: 6px;
+  overflow: hidden;
+  box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.75);
+}
+
+.scene-canvas {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 900 / 320;
+  display: block;
+  border-radius: 5px;
+  border: 1px solid var(--border-bronze);
+}
+
+.gamble-controls {
+  display: grid;
+  grid-template-columns: 1fr 1.25fr;
+  gap: 12px;
+  align-items: stretch;
+}
+
+.gamble-box {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.encounter-choice-btn {
+  text-align: left;
+  padding: 11px 14px;
+  border-left: 3px solid var(--gold);
+  background: rgba(24, 17, 13, 0.85);
+  transition: transform 0.1s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.encounter-choice-btn:hover:not(:disabled) {
+  border-left-color: var(--gold-bright);
+  background: rgba(58, 39, 24, 0.75);
+  transform: translateX(3px);
+}
+
+@media (max-width: 720px) {
+  .gamble-controls {
+    grid-template-columns: 1fr;
+  }
+}

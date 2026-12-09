@@ -6,9 +6,20 @@ import { TRAITS } from '../data/traits.js';
 import { pickRandomEvent } from '../data/events.js';
 import { createGladiator, addChronicle, initRelationships } from '../engine/gladiator.js';
 import { audio } from '../engine/audio.js';
+import { createTaliTableScene, createPitBrawlScene, createEncounterScene } from '../engine/sceneRenderer.js';
 import { t, getItemName, getItemDesc, getItemPerkLines, renderRarityBadge, getTraitLoc, getInjuryName, getTraumaName } from '../data/i18n.js';
 
+let activeSceneCtrl = null;
+
+export function destroyNodeView() {
+  if (activeSceneCtrl) {
+    activeSceneCtrl.destroy();
+    activeSceneCtrl = null;
+  }
+}
+
 export function renderNodeView(root, state, node, actions) {
+  destroyNodeView();
   if (node.type === 'market') return renderMarket(root, state, node, actions);
   if (node.type === 'blacksmith') return renderBlacksmith(root, state, node, actions);
   if (node.type === 'medicus') return renderMedicus(root, state, node, actions);
@@ -477,63 +488,269 @@ function renderCampus(root, state, node, actions) {
 }
 
 function renderGambling(root, state, node, actions) {
-  const champ = [...state.gladiators].sort((a, b) => (b.attrs.str + b.attrs.agi) - (a.attrs.str + a.attrs.agi))[0];
+  destroyNodeView();
+  const alive = state.gladiators.filter((g) => g.alive);
+  const calcPitOdds = (g) => Math.min(84, Math.max(25, Math.round(42 + (g.attrs.str + g.attrs.agi - 16) * 3)));
+  const bestChamp = [...alive].sort((a, b) => (b.attrs.str + b.attrs.agi) - (a.attrs.str + a.attrs.agi))[0] || alive[0];
+  let selectedChampId = bestChamp?.id || null;
+  let mode = 'dice';
+  let busy = false;
+
+  const getChamp = () => alive.find((g) => g.id === selectedChampId) || alive[0] || null;
+
   root.innerHTML = `
-    <div class="panel panel-bronze node-panel">
-      <div style="display:flex;justify-content:space-between;align-items:center">
-        <h2>${t('gambleTitle')}</h2>
+    <div class="panel panel-bronze node-panel encounter-shell">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+        <div>
+          <h2>${t('gambleTitle')}</h2>
+          <p class="muted" style="font-size:0.84rem">${t('gambleDesc')}</p>
+        </div>
         <button class="btn btn-gold" id="btn-leave-node">${t('walkAway')}</button>
       </div>
-      <p class="muted" style="font-size:0.86rem">${t('gambleDesc')}</p>
 
-      <div id="gamble-result" class="panel" style="padding:12px;min-height:48px;font-size:0.88rem">${t('placeWager')}</div>
+      <div class="tab-bar">
+        <button class="tab-btn active" id="tab-gamble-dice">${t('gambleTabDice')}</button>
+        <button class="tab-btn" id="tab-gamble-pit">${t('gambleTabPit')}</button>
+      </div>
 
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
-        <button class="btn btn-gold" id="btn-dice" ${state.resources.gold < 35 ? 'disabled' : ''}>
-          ${t('diceBtn')}
-        </button>
-        <button class="btn btn-primary" id="btn-pit" ${state.resources.gold < 45 || !champ ? 'disabled' : ''}>
-          ${t('pitBtn', { name: champ?.name || 'Fighter' })}
-        </button>
+      <div class="scene-stage-wrap">
+        <canvas id="gamble-canvas" class="scene-canvas" width="900" height="320"></canvas>
+      </div>
+
+      <div id="gamble-result" class="panel" style="padding:10px 12px;min-height:42px;font-size:0.88rem">${t('placeWager')}</div>
+
+      <div class="gamble-controls">
+        <div class="panel gamble-box">
+          <button class="btn btn-gold" id="btn-dice" ${state.resources.gold < 35 ? 'disabled' : ''}>
+            ${t('diceBtn')}
+          </button>
+        </div>
+
+        <div class="panel gamble-box">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <span class="muted" style="font-size:0.78rem">${t('pitChampSelect')}</span>
+            <select id="pit-champ-sel" style="flex:1;min-width:160px;background:#140e0c;color:#ede3cf;border:1px solid #4a3727;padding:5px 6px;font-size:0.78rem;border-radius:3px">
+              ${alive.map((g) => `<option value="${g.id}" ${g.id === selectedChampId ? 'selected' : ''}>${g.name} (HP ${Math.round(g.hp)}/${g.maxHp} · ${t('pitWinOdds', { pct: calcPitOdds(g) })})</option>`).join('')}
+            </select>
+          </div>
+          <button class="btn btn-primary" id="btn-pit" ${state.resources.gold < 45 || !getChamp() ? 'disabled' : ''}>
+            ${t('pitBtn', { name: getChamp()?.name || 'Fighter' })}
+          </button>
+        </div>
       </div>
     </div>
   `;
 
+  const canvas = root.querySelector('#gamble-canvas');
   const resEl = root.querySelector('#gamble-result');
-  root.querySelector('#btn-dice')?.addEventListener('click', () => {
-    if (state.resources.gold < 35) return;
+  const diceTabBtn = root.querySelector('#tab-gamble-dice');
+  const pitTabBtn = root.querySelector('#tab-gamble-pit');
+  const diceBtn = root.querySelector('#btn-dice');
+  const pitBtn = root.querySelector('#btn-pit');
+  const leaveBtn = root.querySelector('#btn-leave-node');
+  const champSel = root.querySelector('#pit-champ-sel');
+
+  const mountScene = (nextMode) => {
+    destroyNodeView();
+    mode = nextMode;
+    diceTabBtn?.classList.toggle('active', mode === 'dice');
+    pitTabBtn?.classList.toggle('active', mode === 'pit');
+    activeSceneCtrl = mode === 'dice'
+      ? createTaliTableScene(canvas)
+      : createPitBrawlScene(canvas, getChamp());
+  };
+
+  const syncButtons = () => {
+    const ch = getChamp();
+    if (diceBtn) diceBtn.disabled = busy || state.resources.gold < 35;
+    if (pitBtn) {
+      pitBtn.disabled = busy || state.resources.gold < 45 || !ch;
+      pitBtn.textContent = t('pitBtn', { name: ch?.name || 'Fighter' });
+    }
+    if (leaveBtn) leaveBtn.disabled = busy;
+    if (diceTabBtn) diceTabBtn.disabled = busy;
+    if (pitTabBtn) pitTabBtn.disabled = busy;
+    if (champSel) {
+      champSel.disabled = busy;
+      Array.from(champSel.options).forEach((opt) => {
+        const g = alive.find((x) => x.id === opt.value);
+        if (g) opt.textContent = `${g.name} (HP ${Math.round(g.hp)}/${g.maxHp} · ${t('pitWinOdds', { pct: calcPitOdds(g) })})`;
+      });
+    }
+  };
+
+  mountScene('dice');
+
+  diceTabBtn?.addEventListener('click', () => {
+    if (busy || mode === 'dice') return;
     audio.playClick();
+    mountScene('dice');
+  });
+
+  pitTabBtn?.addEventListener('click', () => {
+    if (busy || mode === 'pit') return;
+    audio.playClick();
+    mountScene('pit');
+  });
+
+  champSel?.addEventListener('change', () => {
+    if (busy) return;
+    selectedChampId = champSel.value;
+    audio.playClick();
+    if (mode === 'pit' && activeSceneCtrl?.setChampion) {
+      activeSceneCtrl.setChampion(getChamp());
+    }
+    syncButtons();
+  });
+
+  diceBtn?.addEventListener('click', () => {
+    if (busy || state.resources.gold < 35) return;
+    if (mode !== 'dice') mountScene('dice');
+    audio.playClick();
+    busy = true;
     state.resources.gold -= 35;
-    if (Math.random() < 0.48) {
-      state.resources.gold += 85;
-      resEl.innerHTML = `<span class="green-text">${t('diceWin')}</span>`;
-    } else {
-      resEl.innerHTML = `<span class="crimson-text">${t('diceLose')}</span>`;
-    }
+    resEl.innerHTML = `<span class="gold-text">${t('gambleRolling')}</span>`;
     actions.saveAndRefresh();
+    syncButtons();
+
+    const won = Math.random() < 0.48;
+    activeSceneCtrl?.triggerRoll(won, () => {
+      if (won) {
+        state.resources.gold += 85;
+        resEl.innerHTML = `<span class="green-text">${t('diceWin')}</span>`;
+      } else {
+        resEl.innerHTML = `<span class="crimson-text">${t('diceLose')}</span>`;
+      }
+      busy = false;
+      actions.saveAndRefresh();
+      syncButtons();
+    });
   });
 
-  root.querySelector('#btn-pit')?.addEventListener('click', () => {
-    if (!champ || state.resources.gold < 45) return;
-    audio.playSwordHit(false);
-    state.resources.gold -= 45;
-    const chance = Math.min(0.84, 0.42 + (champ.attrs.str + champ.attrs.agi - 16) * 0.03);
-    if (Math.random() < chance) {
-      state.resources.gold += 115;
-      champ.attrs.exp += 1;
-      resEl.innerHTML = `<span class="green-text">${t('pitWin', { name: champ.name })}</span>`;
-    } else {
-      champ.hp = Math.max(10, champ.hp - 16);
-      resEl.innerHTML = `<span class="crimson-text">${t('pitLose', { name: champ.name })}</span>`;
-    }
-    actions.saveAndRefresh();
-  });
-
-  root.querySelector('#btn-leave-node')?.addEventListener('click', () => {
+  pitBtn?.addEventListener('click', () => {
+    const ch = getChamp();
+    if (busy || !ch || state.resources.gold < 45) return;
+    if (mode !== 'pit') mountScene('pit');
     audio.playClick();
+    busy = true;
+    state.resources.gold -= 45;
+    resEl.innerHTML = `<span class="gold-text">${t('gambleFighting', { name: ch.name })}</span>`;
+    actions.saveAndRefresh();
+    syncButtons();
+
+    const chance = calcPitOdds(ch) / 100;
+    const won = Math.random() < chance;
+    activeSceneCtrl?.triggerBrawl(won, () => {
+      if (won) {
+        state.resources.gold += 115;
+        ch.attrs.exp += 1;
+        resEl.innerHTML = `<span class="green-text">${t('pitWin', { name: ch.name })}</span>`;
+      } else {
+        ch.hp = Math.max(10, ch.hp - 16);
+        resEl.innerHTML = `<span class="crimson-text">${t('pitLose', { name: ch.name })}</span>`;
+      }
+      busy = false;
+      actions.saveAndRefresh();
+      syncButtons();
+    });
+  });
+
+  leaveBtn?.addEventListener('click', () => {
+    if (busy) return;
+    audio.playClick();
+    destroyNodeView();
     node.cleared = true;
     actions.goTo('ludus');
   });
+}
+
+function renderAnimatedEncounterShell(root, state, { ev, tagText, continueLabel, onComplete }, actions) {
+  destroyNodeView();
+  const alive = state.gladiators.filter((g) => g.alive);
+
+  root.innerHTML = `
+    <div class="panel panel-bronze node-panel encounter-shell">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+        <div>
+          <span class="badge badge-warn" style="margin-bottom:6px">${tagText}</span>
+          <h2>📜 ${ev.title}</h2>
+        </div>
+      </div>
+
+      <div class="scene-stage-wrap">
+        <canvas id="encounter-canvas" class="scene-canvas" width="900" height="320"></canvas>
+      </div>
+
+      <p style="font-size:0.95rem;line-height:1.58;color:var(--parchment)">${ev.text}</p>
+
+      <div id="event-choices" style="display:flex;flex-direction:column;gap:8px">
+        ${ev.choices.map((c, idx) => `
+          <button class="btn ev-choice-btn encounter-choice-btn" data-idx="${idx}" ${c.disabled ? 'disabled' : ''}>${c.label}</button>
+        `).join('')}
+      </div>
+      <div id="event-outcome" class="hidden panel" style="padding:14px"></div>
+    </div>
+  `;
+
+  const canvas = root.querySelector('#encounter-canvas');
+  activeSceneCtrl = createEncounterScene(canvas, ev.id, alive);
+
+  root.querySelectorAll('.ev-choice-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const ch = ev.choices[Number(btn.dataset.idx)];
+      if (!ch) return;
+      audio.playClick();
+
+      const beforeGold = state.resources.gold;
+      const beforeFame = state.resources.fame;
+      const beforeAlive = state.gladiators.filter((g) => g.alive).length;
+      const beforeHpSum = state.gladiators.reduce((s, g) => s + (g.alive ? g.hp : 0), 0);
+
+      const outcomeText = ch.apply(state);
+      actions.saveAndRefresh();
+
+      const afterAlive = state.gladiators.filter((g) => g.alive).length;
+      const afterHpSum = state.gladiators.reduce((s, g) => s + (g.alive ? g.hp : 0), 0);
+      const hpDelta = afterHpSum - beforeHpSum;
+      const goldDelta = state.resources.gold - beforeGold;
+      const fameDelta = state.resources.fame - beforeFame;
+
+      let reaction = 'spark';
+      if (hpDelta < -2 || afterAlive < beforeAlive) {
+        reaction = 'blood';
+        audio.playSwordHit(false);
+      } else if (goldDelta > 0) {
+        reaction = 'gold';
+        audio.playCrowdReaction(0.55);
+      } else if (hpDelta > 2 || fameDelta > 0 || afterAlive > beforeAlive) {
+        reaction = 'blessing';
+      }
+      activeSceneCtrl?.triggerReaction(reaction);
+
+      root.querySelector('#event-choices')?.classList.add('hidden');
+      const outEl = root.querySelector('#event-outcome');
+      outEl.classList.remove('hidden');
+      outEl.innerHTML = `
+        <p style="font-size:0.94rem;line-height:1.52;margin-bottom:12px;color:var(--parchment)">${outcomeText}</p>
+        <button class="btn btn-primary" id="btn-ev-done">${continueLabel}</button>
+      `;
+      outEl.querySelector('#btn-ev-done')?.addEventListener('click', () => {
+        audio.playClick();
+        destroyNodeView();
+        onComplete();
+      });
+    });
+  });
+}
+
+export function renderEncounterPage(root, state, encounterCtx, actions) {
+  const { event, targetNode, proceed } = encounterCtx;
+  renderAnimatedEncounterShell(root, state, {
+    ev: event,
+    tagText: t('roadEncounterTag', { title: targetNode?.title || '' }),
+    continueLabel: t('continueMarch'),
+    onComplete: proceed,
+  }, actions);
 }
 
 export function renderRandomEventNode(root, state, node, actions, forcedEvent = null) {
@@ -545,39 +762,14 @@ export function renderRandomEventNode(root, state, node, actions, forcedEvent = 
   }
   node._event = ev;
 
-  root.innerHTML = `
-    <div class="panel panel-bronze node-panel" style="max-width:740px">
-      <h2>📜 ${ev.title}</h2>
-      <p style="font-size:0.95rem;line-height:1.55;color:var(--parchment)">${ev.text}</p>
-      <div id="event-choices" style="display:flex;flex-direction:column;gap:8px">
-        ${ev.choices.map((c, idx) => `
-          <button class="btn ev-choice-btn" style="text-align:left" data-idx="${idx}" ${c.disabled ? 'disabled' : ''}>${c.label}</button>
-        `).join('')}
-      </div>
-      <div id="event-outcome" class="hidden panel" style="padding:14px"></div>
-    </div>
-  `;
-
-  root.querySelectorAll('.ev-choice-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const ch = ev.choices[Number(btn.dataset.idx)];
-      if (!ch) return;
-      audio.playClick();
-      const outcomeText = ch.apply(state);
+  renderAnimatedEncounterShell(root, state, {
+    ev,
+    tagText: t('encounterMapTag'),
+    continueLabel: t('continueBtn'),
+    onComplete: () => {
       node.cleared = true;
-      actions.saveAndRefresh();
-
-      root.querySelector('#event-choices').classList.add('hidden');
-      const outEl = root.querySelector('#event-outcome');
-      outEl.classList.remove('hidden');
-      outEl.innerHTML = `
-        <p style="font-size:0.92rem;line-height:1.5;margin-bottom:12px">${outcomeText}</p>
-        <button class="btn btn-primary" id="btn-ev-done">${t('continueBtn')}</button>
-      `;
-      outEl.querySelector('#btn-ev-done')?.addEventListener('click', () => {
-        audio.playClick();
-        actions.goTo('ludus');
-      });
-    });
-  });
+      actions.save();
+      actions.goTo('ludus');
+    },
+  }, actions);
 }

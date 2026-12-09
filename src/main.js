@@ -11,10 +11,11 @@ import { renderHud } from './ui/hud.js';
 import { renderLudusView, destroyLudusView } from './ui/ludusView.js';
 import { renderMapView } from './ui/mapView.js';
 import { renderCombatView, destroyCombatView } from './ui/combatView.js';
-import { renderNodeView } from './ui/nodeViews.js';
+import { renderNodeView, renderEncounterPage, destroyNodeView } from './ui/nodeViews.js';
 import { initTooltips } from './ui/tooltip.js';
 
 const SAVE_KEY = 'ludus_sanguinis_save_v1';
+let pendingRoadEncounter = null;
 
 const ORIGINS_CFG = [
   {
@@ -173,6 +174,7 @@ const actions = {
   showModal,
   closeModal,
   goTo(screen) {
+    if (screen !== 'encounter') pendingRoadEncounter = null;
     state.screen = screen;
     saveState();
     renderCurrentScreen();
@@ -203,35 +205,20 @@ const actions = {
       renderCurrentScreen();
     };
 
-    if (node.tier >= 2 && node.type !== 'event' && node.type !== 'boss' && Math.random() < 0.25) {
+    if (node.tier >= 2 && node.type !== 'event' && node.type !== 'boss' && Math.random() < 0.28) {
       const roadEv = pickRandomEvent(state);
       if (roadEv) {
-        showModal(`
-          <div class="badge badge-warn">${t('roadEncounterTag', { title: node.title })}</div>
-          <h2>📜 ${roadEv.title}</h2>
-          <p style="font-size:0.92rem;line-height:1.5;color:var(--parchment)">${roadEv.text}</p>
-          <div style="display:flex;flex-direction:column;gap:8px" id="road-choices">
-            ${roadEv.choices.map((c, idx) => `<button class="btn road-btn" style="text-align:left" data-idx="${idx}" ${c.disabled ? 'disabled' : ''}>${c.label}</button>`).join('')}
-          </div>
-          <div id="road-out" class="hidden panel" style="padding:12px"></div>
-        `, (box) => {
-          box.querySelectorAll('.road-btn').forEach((b) => {
-            b.addEventListener('click', () => {
-              audio.playClick();
-              const resText = roadEv.choices[Number(b.dataset.idx)].apply(state);
-              saveState();
-              renderHud(hudEl, state, actions);
-              box.querySelector('#road-choices').classList.add('hidden');
-              const out = box.querySelector('#road-out');
-              out.classList.remove('hidden');
-              out.innerHTML = `<p style="margin-bottom:10px">${resText}</p><button class="btn btn-primary" id="road-go">${t('continueMarch')}</button>`;
-              out.querySelector('#road-go')?.addEventListener('click', () => {
-                closeModal();
-                proceed();
-              });
-            });
-          });
-        }, false);
+        pendingRoadEncounter = {
+          event: roadEv,
+          targetNode: node,
+          proceed: () => {
+            pendingRoadEncounter = null;
+            proceed();
+          },
+        };
+        state.screen = 'encounter';
+        saveState();
+        renderCurrentScreen();
         return;
       }
     }
@@ -350,7 +337,7 @@ function renderTitleScreen() {
     rootEl.querySelector('#btn-resume-run')?.addEventListener('click', () => {
       audio.playHorn();
       state = saved;
-      if (state.screen === 'combat') state.screen = 'map';
+      if (state.screen === 'combat' || state.screen === 'encounter') state.screen = 'map';
       renderCurrentScreen();
     });
 
@@ -396,6 +383,7 @@ function renderEndScreen(isVictory) {
 function renderCurrentScreen() {
   destroyLudusView();
   destroyCombatView();
+  destroyNodeView();
   rootEl.classList.toggle('ludus-fullscreen', state?.screen === 'ludus');
 
   if (!state || state.screen === 'title') {
@@ -420,6 +408,13 @@ function renderCurrentScreen() {
   } else if (state.screen === 'combat') {
     const node = state.map.nodes[state.activeNodeId];
     renderCombatView(rootEl, state, node, actions);
+  } else if (state.screen === 'encounter') {
+    if (pendingRoadEncounter) {
+      renderEncounterPage(rootEl, state, pendingRoadEncounter, actions);
+    } else {
+      state.screen = 'map';
+      renderMapView(rootEl, state, actions);
+    }
   } else if (state.screen === 'node') {
     const node = state.map.nodes[state.activeNodeId];
     renderNodeView(rootEl, state, node, actions);
