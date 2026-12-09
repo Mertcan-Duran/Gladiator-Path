@@ -107,8 +107,8 @@ export function renderLudusView(root, state, actions) {
                 </div>
                 <div class="mini-bar-row" data-tip="tip_ftg">
                   <span>${t('ftgShort')}</span>
-                  <div class="mini-bar-track"><div class="mini-bar-fill" style="width:${fatPct}%;background:${fatPct > 65 ? '#e05b4f' : '#d69738'}"></div></div>
-                  <span>${fatPct}%</span>
+                  <div class="mini-bar-track"><div class="mini-bar-fill" style="width:${Math.min(100, fatPct)}%;background:${fatPct > 100 ? '#ff2e2e' : fatPct >= 80 ? '#e05245' : fatPct >= 60 ? '#e08238' : '#d69738'}"></div></div>
+                  <span style="${fatPct > 100 ? 'color:#ff5c5c;font-weight:700' : ''}">${fatPct}%</span>
                 </div>
                 ${gl.injuries.length ? `<div style="margin-top:5px"><span class="badge badge-danger">${t('injuryBadge', { count: gl.injuries.length })}</span></div>` : ''}
                 <div class="roster-card-actions">
@@ -250,8 +250,12 @@ function renderGeneralTab(container, alive, state, actions, root) {
         </div>
       `);
     }
-    if (g.fatigue >= 50) {
-      alerts.push(`<div class="log-entry crowd">${t('tiredWarnLine', { name: g.name, val: Math.round(g.fatigue) })}</div>`);
+    if (g.fatigue > 100) {
+      alerts.push(`<div class="log-entry defy">${t('overworkedWarnLine', { name: g.name, val: Math.round(g.fatigue) })}</div>`);
+    } else if (g.fatigue >= 80) {
+      alerts.push(`<div class="log-entry defy">${t('exhaustedWarnLine', { name: g.name, val: Math.round(g.fatigue) })}</div>`);
+    } else if (g.fatigue >= 60) {
+      alerts.push(`<div class="log-entry crowd">${t('wearyWarnLine', { name: g.name, val: Math.round(g.fatigue) })}</div>`);
     }
   });
 
@@ -727,7 +731,7 @@ function openQuickTrainModal(g, alive, state, actions, root) {
             </select>
           ` : ''}
           <button class="btn btn-sm btn-gold modal-drill-btn" data-drill="${d.id}" ${alreadyTrained || (d.requiresPartner && !partners.length) ? 'disabled' : ''}>
-            ${alreadyTrained ? t('doneToday') : (g.fatigue > 68 ? t('trainRisky') : t('trainBtn'))}
+            ${alreadyTrained ? t('doneToday') : (g.fatigue >= 78 ? t('trainRisky') : t('trainBtn'))}
           </button>
         </div>
       `;

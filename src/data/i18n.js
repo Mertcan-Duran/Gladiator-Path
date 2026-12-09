@@ -103,6 +103,11 @@ const STRINGS = {
     allFightersFit: 'All gladiators are healthy and rested.',
     injuredWarnLine: '{name}: Injured ({count})',
     tiredWarnLine: '{name}: High Fatigue ({val}%)',
+    wearyWarnLine: '{name}: Weary ({val}% FTG — Morale draining)',
+    exhaustedWarnLine: '{name}: Exhausted ({val}% FTG — Stat & Morale loss!)',
+    overworkedWarnLine: '{name}: Overexerted ({val}% FTG — Taking HP damage & -30% stats!)',
+    overworkStrainShort: ' ⚠️ Overexerted (-{dmg} HP)!',
+    overworkDmgNote: '{name} collapsed from overexertion ({val}% FTG: -{dmg} HP, -10 Morale)!',
     schoolBondsTitle: 'Notable Squad Bonds',
     allBondsNeutral: 'No strong friendships or rivalries yet. Spar or fight together to forge bonds.',
     squadGearTitle: 'Equipped Squad Gear',
@@ -326,7 +331,10 @@ const STRINGS = {
     pitChampSelect: 'Pit Fighter:',
     pitWinOdds: 'Win odds: {pct}%',
     encounterMapTag: 'Via Appia Encounter',
-    diceBtn: '🎲 Roll Ivory Tali (-35 Coin · 48% chance to win 85 Coin)',
+    gambleOddsDecay: 'House watches closely — each wager lowers win odds (Tali {dicePct}% · Pit -{pitDrop}%).',
+    campusDrilling: 'Imperial centurion barks orders across the field...',
+    campusLeaveBtn: 'Finish Drills & Return to Ludus →',
+    diceBtn: '🎲 Roll Ivory Tali (-35 Coin · {pct}% chance to win 85 Coin)',
     pitBtn: '🥊 Back {name} in Pit Brawl (-45 Coin · Win 115 Coin)',
     diceWin: 'Venus throw! You sweep 85 Coin off the table!',
     diceLose: 'Dog roll... the house collects your silver.',
@@ -426,6 +434,11 @@ const STRINGS = {
     allFightersFit: 'Tüm gladyatörler sağlıklı ve dinç.',
     injuredWarnLine: '{name}: Yaralı ({count})',
     tiredWarnLine: '{name}: Yüksek Yorgunluk (%{val})',
+    wearyWarnLine: '{name}: Yorgun (%{val} YOR — Moral azalıyor)',
+    exhaustedWarnLine: '{name}: Bitkin (%{val} YOR — Stat ve Moral kaybı!)',
+    overworkedWarnLine: '{name}: Aşırı Yorgun (%{val} YOR — Can kaybı ve -%30 stat!)',
+    overworkStrainShort: ' ⚠️ Aşırı yorgunluk (-{dmg} Can)!',
+    overworkDmgNote: '{name} aşırı yorgunluktan (%{val} YOR) hasar aldı (-{dmg} Can, -10 Moral)!',
     schoolBondsTitle: 'Öne Çıkan Takım Bağları',
     allBondsNeutral: 'Henüz belirgin bir dostluk veya rekabet yok. Birlikte idman yapın ya da savaşın.',
     squadGearTitle: 'Takım Teçhizatı',
@@ -649,7 +662,10 @@ const STRINGS = {
     pitChampSelect: 'Çukur Dövüşçüsü:',
     pitWinOdds: 'Kazanma şansı: %{pct}',
     encounterMapTag: 'Sefer Karşılaşması',
-    diceBtn: '🎲 Fildişi Tali Zar At (-35 Coin · %48 ihtimalle 85 Coin kazan)',
+    gambleOddsDecay: 'Kasa gözünü dikti — her bahiste kazanma şansı düşer (Tali %{dicePct} · Çukur -%{pitDrop}).',
+    campusDrilling: 'İmparatorluk yüzbaşısı sahada talim emirleri haykırıyor...',
+    campusLeaveBtn: 'Talimi Bitir ve Ludus’a Dön →',
+    diceBtn: '🎲 Fildişi Tali Zar At (-35 Coin · %{pct} ihtimalle 85 Coin kazan)',
     pitBtn: '🥊 Çukur Kavgasında {name} İçin Bahse Gir (-45 Coin · 115 Coin Kazan)',
     diceWin: 'Venüs atışı! Masadan 85 Coin süpürdün!',
     diceLose: 'Köpek atışı... kasa gümüşünü kaptı.',
@@ -1074,7 +1090,7 @@ const TOOLTIPS = {
     },
     tip_dmg: {
       title: 'Damage (DMG)',
-      body: 'Base strike damage combining Weapon DMG, Strength, Combat Style bonus, and Fatigue penalty (reduced -8% at 50+ FTG or -20% at 75+ FTG).',
+      body: 'Base strike damage combining Weapon DMG, Strength, Combat Style bonus, and Fatigue penalty (-12% at 80+ FTG, -22% at 90+, -30% over 100%).',
     },
     tip_spd: {
       title: 'Attack Speed (SPD)',
@@ -1102,7 +1118,7 @@ const TOOLTIPS = {
     },
     tip_ftg: {
       title: 'Fatigue (FTG)',
-      body: 'Builds up from training drills (+12–24) and battles (+16). At 50%+ FTG combat stats drop -8%; at 75%+ they drop -20%. Drilling above 68% FTG risks overtraining injuries! Lower it with Rest, Bath & Wine, or marching.',
+      body: 'Builds up from drills (+12–24) & battles (+16). Thresholds: 60%+ drains Morale (-5); 80–99% cuts combat stats (-12% / -22%) & risks drill injury; 100%+ deals HP strain damage & -30% stats! Recover via Rest, Bath & Wine, or marching.',
     },
     tip_stamina: {
       title: 'Stamina (ST)',
@@ -1168,7 +1184,7 @@ const TOOLTIPS = {
     },
     tip_dmg: {
       title: 'Hasar (DMG)',
-      body: 'Silah hasarı, Güç, Dövüş Stili bonusu ve Yorgunluk cezasının birleşimidir (50+ YOR’da -%8, 75+ YOR’da -%20 düşer).',
+      body: 'Silah hasarı, Güç, Dövüş Stili bonusu ve Yorgunluk cezasının birleşimidir (80+ YOR’da -%12, 90+ YOR’da -%22, 100+ YOR’da -%30 düşer).',
     },
     tip_spd: {
       title: 'Saldırı Hızı (SPD)',
@@ -1196,7 +1212,7 @@ const TOOLTIPS = {
     },
     tip_ftg: {
       title: 'Yorgunluk (YOR)',
-      body: 'Talim (+12–24) ve savaş (+16) ile birikir. %50+ YOR’da savaş gücü -%8, %75+ YOR’da -%20 düşer. %68 üzerinde talim yapmak sakatlanma riski taşır! Dinlen, Hamam ve Şarap veya yürüyüşle azalır.',
+      body: 'Talim (+12–24) ve savaş (+16) ile birikir. Eşik etkileri: %60+ Moral düşürür (-5); %80–99 savaş statlarını düşürür (-%12 / -%22) ve sakatlık riski açar; %100+ ise doğrudan Can hasarı verir ve statları -%30 kırar! Dinlen, Hamam ve Şarap veya yürüyüşle azalır.',
     },
     tip_stamina: {
       title: 'Kondisyon (ST)',

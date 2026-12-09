@@ -3,7 +3,7 @@
  * living gladiators, their traits, injuries, relationships, and Ludus resources.
  */
 import { createWeapon, createArmor } from './equipment.js';
-import { createGladiator, addChronicle, adjustRelationship } from '../engine/gladiator.js';
+import { createGladiator, addChronicle, adjustRelationship, addFatigue } from '../engine/gladiator.js';
 import { getLang, getItemName } from './i18n.js';
 
 function pickByTrait(gladiators, traitIds) {
@@ -124,8 +124,8 @@ export const EVENTS = [
               ? 'İkisini de gece boyu değirmen taşına zincirle (+15 Yorgunluk, -10 Moral, -12 Bağ)'
               : 'Chain both to the millstone overnight (+15 Fatigue, -10 Morale, -12 Affinity)',
             apply() {
-              a.fatigue = Math.min(100, a.fatigue + 15);
-              b.fatigue = Math.min(100, b.fatigue + 15);
+              addFatigue(a, 15);
+              addFatigue(b, 15);
               a.morale = Math.max(15, a.morale - 10);
               b.morale = Math.max(15, b.morale - 10);
               adjustRelationship(a, b, -12);
@@ -240,7 +240,7 @@ export const EVENTS = [
               : 'Threaten the salt mines (-15 Loyalty, +10 Fatigue)',
             apply() {
               g.loyalty = Math.max(5, g.loyalty - 15);
-              g.fatigue = Math.min(100, g.fatigue + 10);
+              addFatigue(g, 10);
               return trMode()
                 ? `${g.name} dişlerini sıkarak boyun eğer — arenada seni pek dinlemesini bekleme.`
                 : `${g.name} obeys through clenched teeth—do not expect him to listen cleanly in the arena.`;
@@ -436,7 +436,7 @@ export const EVENTS = [
               s.resources.gold += 120;
               s.resources.fame = Math.max(0, s.resources.fame - 12);
               s.gladiators.forEach((x) => {
-                x.fatigue = Math.min(100, x.fatigue + 15);
+                addFatigue(x, 15);
                 x.loyalty = Math.max(10, x.loyalty - 8);
               });
               return trMode() ? `Sandığın dolar ama savaşçıların bu şaibeli çileye homurdanır.` : `Your coffers swell, though your fighters mutter at the rigged ordeal.`;
@@ -516,8 +516,8 @@ export const EVENTS = [
               adjustRelationship(a, b, 20);
               a.attrs.agi += 1;
               b.attrs.agi += 1;
-              a.fatigue = Math.min(100, a.fatigue + 8);
-              b.fatigue = Math.min(100, b.fatigue + 8);
+              addFatigue(a, 8);
+              addFatigue(b, 8);
               addChronicle(a, trMode() ? `Ay ışığında ${b.name} ile talim yaptı.` : `Trained under the moon with ${b.name}.`);
               addChronicle(b, trMode() ? `Ay ışığında ${a.name} ile talim yaptı.` : `Trained under the moon with ${a.name}.`);
               return trMode() ? `${a.name} ve ${b.name} artık ikiz gölgeler gibi hareket ediyor.` : `${a.name} and ${b.name} move as twin shadows now.`;
@@ -553,7 +553,7 @@ export const EVENTS = [
               s.gladiators.forEach((g) => {
                 g.attrs.str += 1;
                 g.attrs.dis += 1;
-                g.fatigue = Math.min(100, g.fatigue + 20);
+                addFatigue(g, 20);
               });
               return trMode() ? `Her savaşçı tepeden tırnağa sızlıyor — ama vuruşları demir disiplini taşıyor.` : `Every fighter aches from head to heel—but their strikes carry iron discipline.`;
             },
@@ -591,7 +591,7 @@ export const EVENTS = [
             apply(s) {
               s.gladiators.forEach((g) => {
                 g.hp = Math.max(10, g.hp - 14);
-                g.fatigue = Math.min(100, g.fatigue + 16);
+                addFatigue(g, 16);
               });
               return trMode() ? `Savaşçıların ter içinde ve solgun bir halde yürümeye devam ediyor.` : `Your fighters march on sweating and pale.`;
             },

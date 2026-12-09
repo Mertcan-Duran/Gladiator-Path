@@ -245,7 +245,7 @@ export function computeDerivedStats(g) {
     agi = Math.max(2, agi - 2);
     dis = Math.max(2, dis - 1);
   }
-  const fatigueMult = g.fatigue >= 75 ? 0.8 : g.fatigue >= 50 ? 0.92 : 1.0;
+  const fatigueMult = getFatigueTier(g.fatigue).statMult;
 
   const style = computeCombatStyle(g);
   const styleBonus = {
@@ -279,11 +279,43 @@ export function addChronicle(g, text) {
   if (g.chronicle.length > 24) g.chronicle.length = 24;
 }
 
+export const MAX_FATIGUE = 125;
+
+export function getFatigueTier(ftg = 0) {
+  if (ftg > 100) return { id: 'overworked', statMult: 0.70, moraleLoss: 12, hpRisk: true };
+  if (ftg >= 90) return { id: 'exhausted_hi', statMult: 0.78, moraleLoss: 9, hpRisk: false };
+  if (ftg >= 80) return { id: 'exhausted', statMult: 0.88, moraleLoss: 7, hpRisk: false };
+  if (ftg >= 60) return { id: 'weary', statMult: 1.0, moraleLoss: 5, hpRisk: false };
+  return { id: 'fresh', statMult: 1.0, moraleLoss: 0, hpRisk: false };
+}
+
+export function addFatigue(g, amount) {
+  g.fatigue = Math.min(MAX_FATIGUE, Math.max(0, (g.fatigue || 0) + amount));
+  if (amount > 0) {
+    if (g.fatigue > 100) {
+      const strainDmg = Math.min(18, Math.round(6 + (g.fatigue - 100) * 0.5));
+      g.hp = Math.max(5, g.hp - strainDmg);
+      g.morale = Math.max(10, g.morale - 12);
+      return { hpLoss: strainDmg, moraleLoss: 12 };
+    }
+    if (g.fatigue >= 80) {
+      const mLoss = g.fatigue >= 90 ? 9 : 7;
+      g.morale = Math.max(10, g.morale - mLoss);
+      return { hpLoss: 0, moraleLoss: mLoss };
+    }
+    if (g.fatigue >= 60) {
+      g.morale = Math.max(10, g.morale - 5);
+      return { hpLoss: 0, moraleLoss: 5 };
+    }
+  }
+  return { hpLoss: 0, moraleLoss: 0 };
+}
+
 export function applyTraining(g, drillId, partner = null) {
   const drill = TRAINING_DRILLS.find((d) => d.id === drillId);
   if (!drill) return { ok: false, message: 'Unknown drill.' };
   const extraMsg = drill.apply(g, partner) || '';
-  g.fatigue = Math.min(100, g.fatigue + drill.fatigueCost);
+  const ftgRes = addFatigue(g, drill.fatigueCost);
   g.style = computeCombatStyle(g);
 
   // Sync maxHp
@@ -293,7 +325,8 @@ export function applyTraining(g, drillId, partner = null) {
   g.hp = Math.min(g.maxHp, g.hp);
 
   const drillLoc = getDrillLoc(drill);
-  const injuryWarning = (g.fatigue > 68 && Math.random() < (g.fatigue - 58) / 100)
+  const strainWarning = ftgRes.hpLoss > 0 ? t('overworkStrainShort', { dmg: ftgRes.hpLoss }) : '';
+  const injuryWarning = (g.fatigue >= 80 && Math.random() < (g.fatigue - 72) / 100)
     ? (() => {
       const inj = { ...INJURIES_CATALOG[Math.floor(Math.random() * INJURIES_CATALOG.length)] };
       if (!g.injuries.some((i) => i.id === inj.id)) {
@@ -312,7 +345,7 @@ export function applyTraining(g, drillId, partner = null) {
 
   return {
     ok: true,
-    message: `${g.name}: ${drillLoc.name} (${drillLoc.effectText}). ${extraMsg}${injuryWarning}`.trim(),
+    message: `${g.name}: ${drillLoc.name} (${drillLoc.effectText}). ${extraMsg}${strainWarning}${injuryWarning}`.trim(),
   };
 }
 
@@ -340,6 +373,17 @@ export function advanceDayForRoster(state) {
 
   const notes = [];
   for (const g of alive) {
+    if (g.fatigue > 100) {
+      const dmg = Math.min(16, Math.round(6 + (g.fatigue - 100) * 0.45));
+      g.hp = Math.max(5, g.hp - dmg);
+      g.morale = Math.max(10, g.morale - 10);
+      notes.push(t('overworkDmgNote', { name: g.name, val: Math.round(g.fatigue), dmg }));
+    } else if (g.fatigue >= 80) {
+      g.morale = Math.max(10, g.morale - 7);
+    } else if (g.fatigue >= 60) {
+      g.morale = Math.max(10, g.morale - 4);
+    }
+
     g.fatigue = Math.max(0, g.fatigue - 12);
     if (!hasFood) {
       g.morale = Math.max(10, g.morale - 10);

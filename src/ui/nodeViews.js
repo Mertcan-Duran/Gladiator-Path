@@ -4,9 +4,9 @@
 import { RARITIES, generateShopStock, upgradeItem, getUpgradeCost, formatItemStats } from '../data/equipment.js';
 import { TRAITS } from '../data/traits.js';
 import { pickRandomEvent } from '../data/events.js';
-import { createGladiator, addChronicle, initRelationships } from '../engine/gladiator.js';
+import { createGladiator, addChronicle, initRelationships, addFatigue } from '../engine/gladiator.js';
 import { audio } from '../engine/audio.js';
-import { createTaliTableScene, createPitBrawlScene, createEncounterScene } from '../engine/sceneRenderer.js';
+import { createTaliTableScene, createPitBrawlScene, createEncounterScene, createCampusScene } from '../engine/sceneRenderer.js';
 import { t, getItemName, getItemDesc, getItemPerkLines, renderRarityBadge, getTraitLoc, getInjuryName, getTraumaName } from '../data/i18n.js';
 
 let activeSceneCtrl = null;
@@ -450,53 +450,106 @@ function renderRecruit(root, state, node, actions) {
 }
 
 function renderCampus(root, state, node, actions) {
+  destroyNodeView();
+  const alive = state.gladiators.filter((g) => g.alive);
+  let busy = false;
+
   root.innerHTML = `
-    <div class="panel panel-bronze node-panel">
-      <h2>${t('campusTitle')}</h2>
-      <p class="muted" style="font-size:0.86rem">${t('campusDesc')}</p>
-      <div class="shop-grid">
+    <div class="panel panel-bronze node-panel encounter-shell">
+      <div>
+        <h2>${t('campusTitle')}</h2>
+        <p class="muted" style="font-size:0.86rem">${t('campusDesc')}</p>
+      </div>
+
+      <div class="scene-stage-wrap">
+        <canvas id="campus-canvas" class="scene-canvas" width="900" height="320"></canvas>
+      </div>
+
+      <div id="campus-status" class="hidden panel" style="padding:10px 12px;font-size:0.88rem"></div>
+
+      <div class="shop-grid" id="campus-btns">
         <button class="btn" id="camp-str">${t('campStrBtn')}</button>
         <button class="btn" id="camp-agi">${t('campAgiBtn')}</button>
         <button class="btn" id="camp-dis">${t('campDisBtn')}</button>
       </div>
+
+      <div id="campus-done-wrap" class="hidden">
+        <button class="btn btn-primary" id="btn-campus-done">${t('campusLeaveBtn')}</button>
+      </div>
     </div>
   `;
 
-  const applyAll = (fn, msg) => {
+  const canvas = root.querySelector('#campus-canvas');
+  const statusEl = root.querySelector('#campus-status');
+  const btnsWrap = root.querySelector('#campus-btns');
+  const doneWrap = root.querySelector('#campus-done-wrap');
+  activeSceneCtrl = createCampusScene(canvas, alive);
+
+  const runDrill = (kind, fn, msg) => {
+    if (busy) return;
+    busy = true;
     audio.playClick();
-    state.gladiators.forEach(fn);
-    node.cleared = true;
-    actions.toast(msg);
-    actions.saveAndRefresh();
-    actions.goTo('ludus');
+    root.querySelectorAll('#campus-btns button').forEach((b) => { b.disabled = true; });
+    statusEl.classList.remove('hidden');
+    statusEl.innerHTML = `<span class="gold-text">${t('campusDrilling')}</span>`;
+
+    activeSceneCtrl?.triggerDrill(kind, () => {
+      state.gladiators.forEach((g) => {
+        if (g.alive) fn(g);
+      });
+      node.cleared = true;
+      actions.toast(msg);
+      actions.saveAndRefresh();
+      statusEl.innerHTML = `<span class="green-text">${msg}</span>`;
+      btnsWrap?.classList.add('hidden');
+      doneWrap?.classList.remove('hidden');
+      busy = false;
+    });
   };
 
-  root.querySelector('#camp-str')?.addEventListener('click', () => applyAll((g) => {
-    g.attrs.str += 2; g.attrs.def += 1; g.fatigue = Math.min(100, g.fatigue + 18);
+  root.querySelector('#camp-str')?.addEventListener('click', () => runDrill('str', (g) => {
+    g.attrs.str += 2;
+    g.attrs.def += 1;
+    addFatigue(g, 18);
     addChronicle(g, 'Campus Martius');
   }, t('campStrToast')));
 
-  root.querySelector('#camp-agi')?.addEventListener('click', () => applyAll((g) => {
-    g.attrs.agi += 2; g.attrs.exp += 2; g.fatigue = Math.min(100, g.fatigue + 16);
+  root.querySelector('#camp-agi')?.addEventListener('click', () => runDrill('agi', (g) => {
+    g.attrs.agi += 2;
+    g.attrs.exp += 2;
+    addFatigue(g, 16);
     addChronicle(g, 'Campus Martius');
   }, t('campAgiToast')));
 
-  root.querySelector('#camp-dis')?.addEventListener('click', () => applyAll((g) => {
-    g.attrs.dis += 2; g.loyalty = Math.min(100, g.loyalty + 10); g.fatigue = Math.min(100, g.fatigue + 10);
+  root.querySelector('#camp-dis')?.addEventListener('click', () => runDrill('dis', (g) => {
+    g.attrs.dis += 2;
+    g.loyalty = Math.min(100, g.loyalty + 10);
+    addFatigue(g, 10);
     addChronicle(g, 'Campus Martius');
   }, t('campDisToast')));
+
+  root.querySelector('#btn-campus-done')?.addEventListener('click', () => {
+    audio.playClick();
+    destroyNodeView();
+    actions.goTo('ludus');
+  });
 }
 
 function renderGambling(root, state, node, actions) {
   destroyNodeView();
+  node._dicePlays = node._dicePlays || 0;
+  node._pitPlays = node._pitPlays || 0;
+
   const alive = state.gladiators.filter((g) => g.alive);
-  const calcPitOdds = (g) => Math.min(84, Math.max(25, Math.round(42 + (g.attrs.str + g.attrs.agi - 16) * 3)));
+  const getDicePct = () => Math.max(15, 48 - node._dicePlays * 7);
+  const calcPitOdds = (g) => Math.max(15, Math.min(84, Math.round(42 + (g.attrs.str + g.attrs.agi - 16) * 3)) - node._pitPlays * 9);
   const bestChamp = [...alive].sort((a, b) => (b.attrs.str + b.attrs.agi) - (a.attrs.str + a.attrs.agi))[0] || alive[0];
   let selectedChampId = bestChamp?.id || null;
   let mode = 'dice';
   let busy = false;
 
   const getChamp = () => alive.find((g) => g.id === selectedChampId) || alive[0] || null;
+  const hasDecay = () => node._dicePlays > 0 || node._pitPlays > 0;
 
   root.innerHTML = `
     <div class="panel panel-bronze node-panel encounter-shell">
@@ -517,12 +570,16 @@ function renderGambling(root, state, node, actions) {
         <canvas id="gamble-canvas" class="scene-canvas" width="900" height="320"></canvas>
       </div>
 
+      <div id="gamble-odds-note" class="log-entry crowd ${hasDecay() ? '' : 'hidden'}" style="font-size:0.8rem">
+        ${t('gambleOddsDecay', { dicePct: getDicePct(), pitDrop: node._pitPlays * 9 })}
+      </div>
+
       <div id="gamble-result" class="panel" style="padding:10px 12px;min-height:42px;font-size:0.88rem">${t('placeWager')}</div>
 
       <div class="gamble-controls">
         <div class="panel gamble-box">
           <button class="btn btn-gold" id="btn-dice" ${state.resources.gold < 35 ? 'disabled' : ''}>
-            ${t('diceBtn')}
+            ${t('diceBtn', { pct: getDicePct() })}
           </button>
         </div>
 
@@ -543,6 +600,7 @@ function renderGambling(root, state, node, actions) {
 
   const canvas = root.querySelector('#gamble-canvas');
   const resEl = root.querySelector('#gamble-result');
+  const oddsNoteEl = root.querySelector('#gamble-odds-note');
   const diceTabBtn = root.querySelector('#tab-gamble-dice');
   const pitTabBtn = root.querySelector('#tab-gamble-pit');
   const diceBtn = root.querySelector('#btn-dice');
@@ -562,7 +620,10 @@ function renderGambling(root, state, node, actions) {
 
   const syncButtons = () => {
     const ch = getChamp();
-    if (diceBtn) diceBtn.disabled = busy || state.resources.gold < 35;
+    if (diceBtn) {
+      diceBtn.disabled = busy || state.resources.gold < 35;
+      diceBtn.textContent = t('diceBtn', { pct: getDicePct() });
+    }
     if (pitBtn) {
       pitBtn.disabled = busy || state.resources.gold < 45 || !ch;
       pitBtn.textContent = t('pitBtn', { name: ch?.name || 'Fighter' });
@@ -570,6 +631,10 @@ function renderGambling(root, state, node, actions) {
     if (leaveBtn) leaveBtn.disabled = busy;
     if (diceTabBtn) diceTabBtn.disabled = busy;
     if (pitTabBtn) pitTabBtn.disabled = busy;
+    if (oddsNoteEl) {
+      oddsNoteEl.classList.toggle('hidden', !hasDecay());
+      oddsNoteEl.textContent = t('gambleOddsDecay', { dicePct: getDicePct(), pitDrop: node._pitPlays * 9 });
+    }
     if (champSel) {
       champSel.disabled = busy;
       Array.from(champSel.options).forEach((opt) => {
@@ -608,12 +673,14 @@ function renderGambling(root, state, node, actions) {
     if (mode !== 'dice') mountScene('dice');
     audio.playClick();
     busy = true;
+    const chance = getDicePct() / 100;
+    node._dicePlays += 1;
     state.resources.gold -= 35;
     resEl.innerHTML = `<span class="gold-text">${t('gambleRolling')}</span>`;
     actions.saveAndRefresh();
     syncButtons();
 
-    const won = Math.random() < 0.48;
+    const won = Math.random() < chance;
     activeSceneCtrl?.triggerRoll(won, () => {
       if (won) {
         state.resources.gold += 85;
@@ -633,12 +700,13 @@ function renderGambling(root, state, node, actions) {
     if (mode !== 'pit') mountScene('pit');
     audio.playClick();
     busy = true;
+    const chance = calcPitOdds(ch) / 100;
+    node._pitPlays += 1;
     state.resources.gold -= 45;
     resEl.innerHTML = `<span class="gold-text">${t('gambleFighting', { name: ch.name })}</span>`;
     actions.saveAndRefresh();
     syncButtons();
 
-    const chance = calcPitOdds(ch) / 100;
     const won = Math.random() < chance;
     activeSceneCtrl?.triggerBrawl(won, () => {
       if (won) {

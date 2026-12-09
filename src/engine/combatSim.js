@@ -5,7 +5,7 @@
  */
 import { TRAITS } from '../data/traits.js';
 import { WEAPON_ARCHETYPES } from '../data/equipment.js';
-import { computeDerivedStats, INJURIES_CATALOG, SCARS_CATALOG, TRAUMAS_CATALOG, addChronicle, adjustRelationship } from './gladiator.js';
+import { computeDerivedStats, INJURIES_CATALOG, SCARS_CATALOG, TRAUMAS_CATALOG, addChronicle, adjustRelationship, addFatigue } from './gladiator.js';
 import { evaluateObedience, getCommandLabel } from './obedience.js';
 import { audio } from './audio.js';
 import { t, getLang, getInjuryName, getScarName } from '../data/i18n.js';
@@ -1491,19 +1491,19 @@ export class CombatSimulation {
       g.battles += 1;
       g.kills += u.killsThisMatch;
       g.attrs.exp += 2 + u.killsThisMatch;
-      g.fatigue = Math.min(100, g.fatigue + 16);
 
       if (u.state === 'alive' || u.state === 'waiting') {
         const postHeal = this.outcome === 'victory' ? Math.round(g.maxHp * 0.12) : 0;
         g.hp = Math.min(g.maxHp, Math.max(8, Math.round(u.hp) + postHeal));
         g.morale = Math.min(100, g.morale + (this.outcome === 'victory' ? 8 : -10));
-        if (u.state === 'waiting') g.fatigue = Math.max(0, g.fatigue - 16); // Reserve duelists didn't fight
+        if (u.state !== 'waiting') addFatigue(g, 16);
         if (u.killsThisMatch > 0) {
           addChronicle(g, `Slew ${u.killsThisMatch} foe${u.killsThisMatch > 1 ? 's' : ''} against ${this.school.name}.`);
         }
         reports.push({ name: g.name, status: t('statusSurvived'), detail: `${Math.round(g.hp)}/${g.maxHp} HP` });
       } else {
         // Death Save!
+        addFatigue(g, 16);
         const saveRoll = Math.random() * 100;
         const surviveChance = Math.min(82, 40 + g.attrs.end * 2 + (this.outcome === 'victory' ? 18 : -18));
         if (saveRoll < surviveChance) {

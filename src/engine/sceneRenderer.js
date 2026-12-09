@@ -1429,3 +1429,312 @@ export function createEncounterScene(canvas, eventId, gladiators = []) {
     },
   };
 }
+
+export function createCampusScene(canvas, gladiators = []) {
+  let destroyed = false;
+  let rafId = null;
+  let time = 0;
+  let lastTs = performance.now();
+
+  let drillState = 'idle'; // 'idle' | 'drilling' | 'done'
+  let drillKind = 'str';   // 'str' | 'agi' | 'dis'
+  let drillTimer = 0;
+  let drillBeat = 0;
+  let pendingCallback = null;
+  let bannerText = '';
+  let bannerColor = '#f2c96d';
+
+  const effects = [];
+  const dust = Array.from({ length: 18 }, (_, i) => ({
+    x: (i * 53) % SCENE_W,
+    y: 45 + (i * 29) % 210,
+    vx: 14 + (i % 4) * 5,
+    r: 1.5 + (i % 3),
+  }));
+
+  function spawnEffects(x, y, count, color, spreadVy = -60, gravity = 240) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = 45 + Math.random() * 115;
+      effects.push({
+        x,
+        y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd * 0.5 + spreadVy,
+        g: gravity,
+        color,
+        size: 2 + Math.random() * 2.2,
+        timer: 0.45 + Math.random() * 0.4,
+      });
+    }
+  }
+
+  function step(dt) {
+    time += dt;
+    for (const d of dust) {
+      d.x += d.vx * dt;
+      if (d.x > SCENE_W + 10) d.x = -10;
+    }
+
+    for (let i = effects.length - 1; i >= 0; i--) {
+      const p = effects[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy += p.g * dt;
+      p.timer -= dt;
+      if (p.timer <= 0) effects.splice(i, 1);
+    }
+
+    if (drillState === 'drilling') {
+      drillTimer += dt;
+      if (drillKind === 'str') {
+        const beat = Math.floor(drillTimer / 0.52);
+        if (beat > drillBeat && beat <= 3) {
+          drillBeat = beat;
+          audio.playSwordHit(beat === 3);
+          [420, 480, 540].forEach((px) => spawnEffects(px, 200, 7, '#cfa468', -75, 320));
+        }
+      } else if (drillKind === 'agi') {
+        const beat = Math.floor(drillTimer / 0.42);
+        if (beat > drillBeat && beat <= 3) {
+          drillBeat = beat;
+          audio.playNetCast();
+          spawnEffects(220 + beat * 115, 246, 10, '#d8b47c', -50, 220);
+        }
+      } else if (drillKind === 'dis') {
+        if (drillBeat < 1 && drillTimer >= 0.25) {
+          drillBeat = 1;
+          audio.playHorn();
+        }
+        if (Math.random() < dt * 16) {
+          effects.push({
+            x: 110 + Math.random() * 270,
+            y: 252,
+            vx: (Math.random() - 0.5) * 18,
+            vy: -65 - Math.random() * 40,
+            g: -12,
+            color: Math.random() < 0.5 ? '#7ce38f' : '#ffe58f',
+            size: 2.8,
+            timer: 0.9,
+          });
+        }
+      }
+
+      if (drillTimer >= 1.75) {
+        drillState = 'done';
+        const isTr = getLang() === 'tr';
+        if (drillKind === 'str') {
+          bannerText = isTr ? '+2 GÜÇ · +1 SAVUNMA' : '+2 STR · +1 DEF';
+          bannerColor = '#f2be5c';
+        } else if (drillKind === 'agi') {
+          bannerText = isTr ? '+2 ÇEVİKLİK · +2 TECRÜBE' : '+2 AGI · +2 EXP';
+          bannerColor = '#79d2de';
+        } else {
+          bannerText = isTr ? '+2 DİSİPLİN · +10 SADAKAT' : '+2 DIS · +10 LOYALTY';
+          bannerColor = '#7ce38f';
+        }
+        const cb = pendingCallback;
+        pendingCallback = null;
+        if (cb) cb();
+      }
+    }
+  }
+
+  function render() {
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, SCENE_W, SCENE_H);
+
+    // Dusk Roman military camp sky & hills
+    const sky = ctx.createLinearGradient(0, 0, 0, 200);
+    sky.addColorStop(0, '#131624');
+    sky.addColorStop(0.6, '#2b2028');
+    sky.addColorStop(1, '#5e3422');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, SCENE_W, 205);
+
+    // Wooden palisade wall + twin legionary watchtowers
+    ctx.fillStyle = '#382417';
+    for (let x = 0; x < SCENE_W; x += 16) {
+      ctx.fillRect(x, 126, 13, 82);
+      ctx.beginPath();
+      ctx.moveTo(x, 126);
+      ctx.lineTo(x + 6.5, 114);
+      ctx.lineTo(x + 13, 126);
+      ctx.fill();
+    }
+    [105, 795].forEach((tx) => {
+      ctx.fillStyle = '#4a301e';
+      ctx.fillRect(tx - 26, 62, 52, 144);
+      ctx.fillStyle = '#63211b';
+      ctx.beginPath();
+      ctx.moveTo(tx - 32, 62);
+      ctx.lineTo(tx, 34);
+      ctx.lineTo(tx + 32, 62);
+      ctx.closePath();
+      ctx.fill();
+    });
+
+    // Legionary tents & fluttering crimson SPQR standards
+    ctx.fillStyle = '#6e2824';
+    ctx.beginPath();
+    ctx.moveTo(160, 206); ctx.lineTo(225, 142); ctx.lineTo(290, 206); ctx.closePath();
+    ctx.fill();
+    [340, 620].forEach((bx, idx) => {
+      const sw = Math.sin(time * 2.4 + idx) * 2.5;
+      ctx.fillStyle = '#911d1d';
+      ctx.fillRect(bx - 12, 74, 24, 38);
+      ctx.fillStyle = '#f2c96d';
+      ctx.fillRect(bx - 2, 62, 4, 144);
+      ctx.beginPath();
+      ctx.moveTo(bx - 12, 112);
+      ctx.lineTo(bx + sw, 124);
+      ctx.lineTo(bx + 12, 112);
+      ctx.closePath();
+      ctx.fillStyle = '#911d1d';
+      ctx.fill();
+    });
+
+    // Sandy Campus Martius drill ground
+    const ground = ctx.createLinearGradient(0, 204, 0, SCENE_H);
+    ground.addColorStop(0, '#966d3e');
+    ground.addColorStop(1, '#4f361c');
+    ctx.fillStyle = ground;
+    ctx.fillRect(0, 204, SCENE_W, SCENE_H - 204);
+
+    drawTorch(ctx, 140, 180, time, 1, 0.9);
+    drawTorch(ctx, 760, 180, time, 4, 0.9);
+
+    // Drill-specific props: palus posts OR sand hurdles
+    if (drillState === 'drilling' && drillKind === 'agi') {
+      [340, 480, 610].forEach((hx) => {
+        ctx.fillStyle = '#5c3c20';
+        ctx.fillRect(hx - 4, 212, 8, 42);
+        ctx.fillStyle = '#d9b57e';
+        ctx.fillRect(hx - 14, 218, 28, 5);
+      });
+    } else {
+      [425, 485, 545].forEach((px, idx) => {
+        const wobble = (drillState === 'drilling' && drillKind === 'str')
+          ? Math.sin(drillTimer * 18 + idx) * 2.5
+          : 0;
+        ctx.fillStyle = '#54351c';
+        ctx.fillRect(px - 6 + wobble, 178, 12, 72);
+        ctx.strokeStyle = '#966a3d';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(px - 6 + wobble, 178, 12, 72);
+      });
+    }
+
+    // Living gladiators in formation on the left
+    const squad = gladiators.slice(0, 4);
+    squad.forEach((g, idx) => {
+      let gx = 150 + idx * 62;
+      let gy = 242 + (idx % 2) * 14;
+      let armPose = 0;
+
+      if (drillState === 'drilling') {
+        if (drillKind === 'str') {
+          gx += 95 + Math.sin(drillTimer * 12) * 12;
+          armPose = 0.4 + Math.sin(drillTimer * 12) * 0.9;
+        } else if (drillKind === 'agi') {
+          const p = Math.min(1, drillTimer / 1.65);
+          gx = 150 + idx * 50 + p * 380;
+          gy -= Math.abs(Math.sin(p * Math.PI * 3 + idx * 0.6)) * 34;
+          armPose = -0.35;
+        } else if (drillKind === 'dis') {
+          armPose = -1.25; // Synchronized salute!
+        }
+      }
+
+      drawActorSprite(ctx, {
+        x: gx,
+        y: gy,
+        dir: 1,
+        skin: g.visual?.skin || '#d5a87e',
+        tunic: g.visual?.tunic || '#8c2222',
+        armorClass: g.armor?.armorClass || 'medium',
+        helmetStyle: g.armor?.helmetStyle || 'murmillo',
+        weapon: g.weapon?.archetype || 'gladius',
+        bob: time * 3 + idx,
+        armPose,
+        label: g.name,
+        labelColor: '#f5e8cc',
+        scale: 1.15,
+      });
+    });
+
+    // Imperial Centurion instructor on the right
+    const centPose = (drillState === 'drilling' && drillKind === 'dis') ? -1.35 : Math.sin(time * 3) * 0.15;
+    drawActorSprite(ctx, {
+      x: 700,
+      y: 244,
+      dir: -1,
+      skin: '#d9ae84',
+      tunic: '#8a1818',
+      armorClass: 'heavy',
+      helmetStyle: 'murmillo',
+      weapon: 'staff',
+      bob: time * 2.2,
+      armPose: centPose,
+      label: getLang() === 'tr' ? 'Yüzbaşı' : 'Centurion',
+      labelColor: '#f2c96d',
+      scale: 1.24,
+    });
+
+    // Dust & drill particles
+    ctx.fillStyle = 'rgba(255, 220, 150, 0.25)';
+    for (const d of dust) {
+      ctx.beginPath();
+      ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (const p of effects) {
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    if (bannerText) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(14, 10, 8, 0.86)';
+      ctx.strokeStyle = bannerColor;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(SCENE_W / 2 - 185, 20, 370, 36, 6);
+      ctx.fill();
+      ctx.stroke();
+      ctx.font = 'bold 16px Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = bannerColor;
+      ctx.fillText(bannerText, SCENE_W / 2, 38);
+      ctx.restore();
+    }
+  }
+
+  const loop = (ts) => {
+    if (destroyed || !document.body.contains(canvas)) return;
+    const dt = Math.min(0.05, (ts - lastTs) / 1000);
+    lastTs = ts;
+    step(dt);
+    render();
+    rafId = requestAnimationFrame(loop);
+  };
+  rafId = requestAnimationFrame(loop);
+
+  return {
+    triggerDrill(kind, onComplete) {
+      drillState = 'drilling';
+      drillKind = kind || 'str';
+      drillTimer = 0;
+      drillBeat = 0;
+      pendingCallback = onComplete;
+      bannerText = '';
+    },
+    destroy() {
+      destroyed = true;
+      if (rafId) cancelAnimationFrame(rafId);
+    },
+  };
+}
