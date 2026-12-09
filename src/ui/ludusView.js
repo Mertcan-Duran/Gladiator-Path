@@ -32,7 +32,8 @@ import { audio } from '../engine/audio.js';
 
 let animHandle = null;
 let selectedGladiatorId = null;
-let activeTab = 'general'; // 'general' | 'armory' | 'fallen'
+let activeTab = 'general'; // 'general' | 'gladiators' | 'fallen' ('armory' opens the gear window)
+let gearPendingItemId = null;
 
 const DRILL_PREVIEWS = {
   strength: { str: 1, exp: 1 },
@@ -61,7 +62,7 @@ export function renderLudusView(root, state, actions) {
   if (!selectedGladiatorId || !alive.some((g) => g.id === selectedGladiatorId)) {
     selectedGladiatorId = alive[0].id;
   }
-  if (!['general', 'armory', 'fallen'].includes(activeTab)) {
+  if (!['general', 'gladiators', 'fallen'].includes(activeTab)) {
     activeTab = 'general';
   }
 
@@ -128,7 +129,8 @@ export function renderLudusView(root, state, actions) {
 
         <div class="tab-bar">
           <button class="tab-btn ${activeTab === 'general' ? 'active' : ''}" data-tab="general">${t('tabGeneral')}</button>
-          <button class="tab-btn ${activeTab === 'armory' ? 'active' : ''}" data-tab="armory">${t('tabArmory', { count: state.armory.length })}</button>
+          <button class="tab-btn ${activeTab === 'gladiators' ? 'active' : ''}" data-tab="gladiators">${t('tabGladiators', { count: alive.length })}</button>
+          <button class="tab-btn" data-tab="armory">${t('tabArmory', { count: state.armory.length })}</button>
           <button class="tab-btn ${activeTab === 'fallen' ? 'active' : ''}" data-tab="fallen">${t('tabFallen', { count: state.fallen.length })}</button>
         </div>
 
@@ -179,6 +181,11 @@ export function renderLudusView(root, state, actions) {
   root.querySelectorAll('.tab-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       audio.playClick();
+      if (btn.dataset.tab === 'armory') {
+        gearPendingItemId = null;
+        openGearWindow(state, actions, root);
+        return;
+      }
       activeTab = btn.dataset.tab;
       renderLudusView(root, state, actions);
     });
@@ -186,7 +193,7 @@ export function renderLudusView(root, state, actions) {
 
   const tabBody = root.querySelector('#ludus-tab-content');
   if (activeTab === 'general') renderGeneralTab(tabBody, alive, state, actions, root);
-  else if (activeTab === 'armory') renderGeneralArmoryTab(tabBody, alive, state, actions, root);
+  else if (activeTab === 'gladiators') renderGladiatorsTab(tabBody, alive);
   else renderFallenTab(tabBody, state);
 
   const canvas = root.querySelector('#courtyard-canvas');
@@ -337,76 +344,218 @@ function renderGeneralTab(container, alive, state, actions, root) {
   });
 }
 
-function renderGeneralArmoryTab(container, alive, state, actions, root) {
-  const renderPerks = (item) => getItemPerkLines(item)
-    .map((line) => `<div class="item-perk-line">${line}</div>`)
-    .join('');
+const ATTR_SHORT = [['str', 'STR'], ['agi', 'AGI'], ['end', 'END'], ['def', 'DEF'], ['int', 'INT'], ['dis', 'DIS'], ['agg', 'AGG'], ['exp', 'EXP']];
 
+function renderGladStats(g) {
+  const d = computeDerivedStats(g);
+  const hpPct = Math.max(0, Math.min(100, Math.round((g.hp / g.maxHp) * 100)));
+  return `
+    <div class="gstat-attrs">
+      ${ATTR_SHORT.map(([k, label]) => `<span class="gstat-chip" data-tip="tip_${k}">${label} <strong>${g.attrs[k]}</strong></span>`).join('')}
+    </div>
+    <div class="gstat-derived">
+      <span data-tip="tip_hp">❤️ <strong>${Math.round(g.hp)}/${g.maxHp}</strong></span>
+      <span data-tip="tip_dmg">⚔️ DMG <strong>${d.damage}</strong></span>
+      <span data-tip="tip_spd">⚡ SPD <strong>${d.attackSpeed}</strong></span>
+      <span data-tip="tip_blk">🛡️ BLK <strong>${d.blockChance}%</strong></span>
+      <span data-tip="tip_crit">💥 CRIT <strong>${d.critChance}%</strong></span>
+      <span data-tip="tip_mov">🏃 MOV <strong>${d.moveSpeed}</strong></span>
+    </div>
+    <div class="mini-bar-track" style="height:5px"><div class="mini-bar-fill" style="width:${hpPct}%;background:${hpPct < 35 ? '#d4372d' : '#58b86a'}"></div></div>
+    <div style="display:flex;gap:4px;flex-wrap:wrap">
+      ${g.traits.map((tid) => {
+        const tr = TRAITS[tid];
+        const tLoc = getTraitLoc(tr);
+        return `<span class="trait-pill" data-tip="trait_${tid}" style="color:${tr?.color || '#ccc'};font-size:0.66rem;padding:1px 5px">${tLoc.name}</span>`;
+      }).join('')}
+      ${g.injuries.map((i) => `<span class="badge badge-danger">🩸 ${getInjuryName(i)} (${i.days}d)</span>`).join('')}
+      ${g.traumas.map((tr) => `<span class="badge badge-warn">🧠 ${getTraumaName(tr)}</span>`).join('')}
+    </div>
+  `;
+}
+
+function renderGladiatorsTab(container, alive) {
   container.innerHTML = `
-    <div style="display:flex;flex-direction:column;gap:12px">
-      <div>
-        <h4 style="font-size:0.84rem;margin-bottom:6px">${t('squadGearTitle')}</h4>
-        <div style="display:flex;flex-direction:column;gap:6px">
-          ${alive.map((gl) => `
-            <div class="panel" style="padding:7px 9px;font-size:0.77rem">
-              <div style="display:flex;justify-content:space-between;margin-bottom:2px">
-                <strong class="gold-text">${gl.name}</strong>
-                <span class="muted" data-tip="class_${gl.weapon.archetype}">${gl.weapon.classLabel}</span>
-              </div>
-              <div>
-                <span style="color:${RARITIES[gl.weapon.rarity]?.color || '#eee'}">${getItemName(gl.weapon)}</span>
-                <span class="muted"> · </span>
-                <span style="color:${RARITIES[gl.armor.rarity]?.color || '#eee'}">${getItemName(gl.armor)}</span>
-              </div>
+    <div style="display:flex;flex-direction:column;gap:10px">
+      ${alive.map((g) => {
+        const d = computeDerivedStats(g);
+        return `
+          <div class="panel gstat-card">
+            <div style="display:flex;justify-content:space-between;align-items:baseline;gap:6px;flex-wrap:wrap">
+              <strong class="gold-text">${g.name} <span class="muted" style="font-size:0.74rem">${g.epithet}</span></strong>
+              <span class="muted" style="font-size:0.74rem"><span data-tip="class_${g.weapon.archetype}">${g.weapon.classLabel}</span> · ${getStyleLabel(d.style)}</span>
             </div>
-          `).join('')}
-        </div>
-      </div>
+            ${renderGladStats(g)}
+            <div class="muted" style="font-size:0.72rem">${getItemName(g.weapon)} · ${getItemName(g.armor)} · ${t('battlesLabel')} ${g.battles} · ${t('killsLabel')} ${g.kills} · ${t('loyaltyBadge', { val: Math.round(g.loyalty) })}</div>
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
+}
 
-      <div>
-        <h4 style="font-size:0.84rem;margin-bottom:6px">${t('armoryStash')}</h4>
-        ${state.armory.length === 0
-          ? `<p class="muted" style="font-size:0.8rem">${t('armoryEmpty')}</p>`
-          : `<div style="display:flex;flex-direction:column;gap:8px">
-              ${state.armory.map((item) => `
-                <div class="shop-card rarity-${item.rarity}">
-                  <div>
-                    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:3px">
-                      <span class="muted" style="font-size:0.7rem">${t(item.slot === 'weapon' ? 'slotWeapon' : 'slotArmor')}</span>
-                      ${renderRarityBadge(item.rarity)}
-                    </div>
-                    <strong style="color:${RARITIES[item.rarity]?.color || '#eee'};font-size:0.85rem">${getItemName(item)}</strong>
-                    <div style="font-size:0.74rem;margin-top:3px">${formatItemStats(item)}</div>
-                    ${renderPerks(item)}
-                  </div>
-                  <div style="display:flex;gap:6px;align-items:center;margin-top:4px">
-                    <select class="armory-target-sel" data-iid="${item.id}" style="flex:1;background:#140e0c;color:#ede3cf;border:1px solid #4a3727;padding:4px;font-size:0.74rem;border-radius:3px">
-                      ${alive.map((gl) => `<option value="${gl.id}" ${gl.id === selectedGladiatorId ? 'selected' : ''}>${gl.name}</option>`).join('')}
-                    </select>
-                    <button class="btn btn-sm btn-gold equip-item-btn" data-iid="${item.id}">${t('equipBtnShort')}</button>
-                  </div>
-                </div>
-              `).join('')}
-            </div>`
-        }
+function gearSlotHtml(g, slot) {
+  const item = g[slot];
+  return `
+    <div class="gear-slot rarity-${item.rarity}" draggable="true" data-gid="${g.id}" data-slot="${slot}">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+        <span class="muted" style="font-size:0.68rem">${t(slot === 'weapon' ? 'slotWeapon' : 'slotArmor')}</span>
+        ${renderRarityBadge(item.rarity)}
       </div>
+      <strong style="color:${RARITIES[item.rarity]?.color || '#eee'};font-size:0.84rem">${getItemName(item)}</strong>
+      <div style="font-size:0.72rem">${formatItemStats(item)}</div>
+    </div>
+  `;
+}
+
+function openGearWindow(state, actions, root) {
+  const alive = state.gladiators.filter((g) => g.alive);
+  if (gearPendingItemId && !state.armory.some((i) => i.id === gearPendingItemId)) gearPendingItemId = null;
+  const armoryWeapons = state.armory.filter((i) => i.slot === 'weapon');
+  const armoryArmors = state.armory.filter((i) => i.slot === 'armor');
+
+  const itemCard = (item) => `
+    <div class="gear-item shop-card rarity-${item.rarity} ${item.id === gearPendingItemId ? 'pending' : ''}" draggable="true" data-iid="${item.id}" data-slot="${item.slot}">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+        <span class="muted" style="font-size:0.68rem">${t(item.slot === 'weapon' ? 'slotWeapon' : 'slotArmor')}</span>
+        ${renderRarityBadge(item.rarity)}
+      </div>
+      <strong style="color:${RARITIES[item.rarity]?.color || '#eee'};font-size:0.82rem">${getItemName(item)}</strong>
+      <div style="font-size:0.72rem">${formatItemStats(item)}</div>
+      ${getItemPerkLines(item).map((l) => `<div class="item-perk-line">${l}</div>`).join('')}
+    </div>
+  `;
+  const itemSection = (titleKey, items, emptyKey) => `
+    <div class="shop-section">
+      <h5 class="shop-section-title"><span>${t(titleKey)}</span><span class="muted" style="font-size:0.76rem">${items.length}</span></h5>
+      ${items.length ? `<div class="gear-item-grid">${items.map(itemCard).join('')}</div>` : `<p class="muted" style="font-size:0.78rem">${t(emptyKey)}</p>`}
     </div>
   `;
 
-  container.querySelectorAll('.equip-item-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const iid = btn.dataset.iid;
-      const item = state.armory.find((i) => i.id === iid);
-      const selEl = container.querySelector(`.armory-target-sel[data-iid="${iid}"]`);
-      const target = alive.find((x) => x.id === selEl?.value) || alive[0];
-      if (!item || !target) return;
-      audio.playClick();
-      equipItemOnGladiator(target, item, state.armory);
-      actions.toast(t('equippedToast', { name: target.name, item: getItemName(item) }));
+  actions.showModal(`
+    <div class="gear-window">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">
+        <div style="flex:1;min-width:0">
+          <h2>${t('gearWindowTitle')}</h2>
+          <p class="muted" style="font-size:0.8rem">${t('gearWindowHint')}</p>
+        </div>
+        <button class="btn btn-gold" id="gear-close">${t('closeBtn')}</button>
+      </div>
+
+      <div class="gear-glad-grid">
+        ${alive.map((g) => `
+          <div class="panel gstat-card">
+            <div style="display:flex;justify-content:space-between;align-items:baseline;gap:6px;flex-wrap:wrap">
+              <strong class="gold-text">${g.name} <span class="muted" style="font-size:0.72rem">${g.epithet}</span></strong>
+              <span class="muted" style="font-size:0.72rem">${g.weapon.classLabel}</span>
+            </div>
+            ${renderGladStats(g)}
+            <div class="gear-slots">
+              ${gearSlotHtml(g, 'weapon')}
+              ${gearSlotHtml(g, 'armor')}
+            </div>
+          </div>
+        `).join('')}
+      </div>
+
+      <h4>${t('armoryStash')}</h4>
+      <div class="gear-armory">
+        ${itemSection('shopWeaponsTitle', armoryWeapons, 'noWeaponsLeft')}
+        ${itemSection('shopArmorTitle', armoryArmors, 'noArmorLeft')}
+      </div>
+    </div>
+  `, (box) => {
+    const rerender = () => {
       actions.saveAndRefresh();
+      openGearWindow(state, actions, root);
+    };
+    const markTargets = (slot) => box.querySelectorAll(`.gear-slot[data-slot="${slot}"]`).forEach((el) => el.classList.add('drop-ok'));
+    const clearMarks = () => box.querySelectorAll('.gear-slot').forEach((el) => el.classList.remove('drop-ok', 'drag-over'));
+
+    const applyDrop = (payload, gid, slot) => {
+      const target = alive.find((x) => x.id === gid);
+      if (!target || !payload) return;
+      if (payload.src === 'armory') {
+        const item = state.armory.find((i) => i.id === payload.iid);
+        if (!item) return;
+        if (item.slot !== slot) {
+          actions.toast(t('gearWrongSlot'));
+          return;
+        }
+        audio.playClick();
+        equipItemOnGladiator(target, item, state.armory);
+        gearPendingItemId = null;
+        actions.toast(t('equippedToast', { name: target.name, item: getItemName(item) }));
+        rerender();
+      } else if (payload.src === 'slot') {
+        const source = alive.find((x) => x.id === payload.gid);
+        if (!source || source.id === target.id) return;
+        if (payload.slot !== slot) {
+          actions.toast(t('gearWrongSlot'));
+          return;
+        }
+        audio.playClick();
+        const itemA = source[slot];
+        const itemB = target[slot];
+        source[slot] = null;
+        target[slot] = null;
+        equipItemOnGladiator(target, itemA, [itemA]);
+        equipItemOnGladiator(source, itemB, [itemB]);
+        actions.toast(t('gearSwapToast', { a: source.name, b: target.name }));
+        rerender();
+      }
+    };
+
+    box.querySelector('#gear-close')?.addEventListener('click', () => {
+      audio.playClick();
+      gearPendingItemId = null;
+      actions.closeModal();
       renderLudusView(root, state, actions);
     });
-  });
+
+    box.querySelectorAll('.gear-item').forEach((el) => {
+      el.addEventListener('dragstart', (ev) => {
+        ev.dataTransfer.setData('text/plain', JSON.stringify({ src: 'armory', iid: el.dataset.iid }));
+        ev.dataTransfer.effectAllowed = 'move';
+        markTargets(el.dataset.slot);
+      });
+      el.addEventListener('dragend', clearMarks);
+      el.addEventListener('click', () => {
+        gearPendingItemId = gearPendingItemId === el.dataset.iid ? null : el.dataset.iid;
+        box.querySelectorAll('.gear-item').forEach((o) => o.classList.toggle('pending', o.dataset.iid === gearPendingItemId));
+        clearMarks();
+        const pending = state.armory.find((i) => i.id === gearPendingItemId);
+        if (pending) markTargets(pending.slot);
+      });
+    });
+
+    const pendingItem = state.armory.find((i) => i.id === gearPendingItemId);
+    if (pendingItem) markTargets(pendingItem.slot);
+
+    box.querySelectorAll('.gear-slot').forEach((el) => {
+      el.addEventListener('dragstart', (ev) => {
+        ev.dataTransfer.setData('text/plain', JSON.stringify({ src: 'slot', gid: el.dataset.gid, slot: el.dataset.slot }));
+        ev.dataTransfer.effectAllowed = 'move';
+        markTargets(el.dataset.slot);
+      });
+      el.addEventListener('dragend', clearMarks);
+      el.addEventListener('dragover', (ev) => {
+        ev.preventDefault();
+        el.classList.add('drag-over');
+      });
+      el.addEventListener('dragleave', () => el.classList.remove('drag-over'));
+      el.addEventListener('drop', (ev) => {
+        ev.preventDefault();
+        let payload = null;
+        try { payload = JSON.parse(ev.dataTransfer.getData('text/plain')); } catch { payload = null; }
+        applyDrop(payload, el.dataset.gid, el.dataset.slot);
+      });
+      el.addEventListener('click', () => {
+        if (!gearPendingItemId) return;
+        applyDrop({ src: 'armory', iid: gearPendingItemId }, el.dataset.gid, el.dataset.slot);
+      });
+    });
+  }, false);
 }
 
 function renderFallenTab(container, state) {
