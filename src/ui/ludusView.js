@@ -227,8 +227,21 @@ function renderGeneralTab(container, alive, state, actions, root) {
 
   const alerts = [];
   alive.forEach((g) => {
-    if (g.injuries.length) {
-      alerts.push(`<div class="log-entry defy">${t('injuredWarnLine', { name: g.name, count: g.injuries.length })}</div>`);
+    if (g.injuries.length || g.traumas.length) {
+      const totalAfflictions = g.injuries.length + g.traumas.length;
+      const names = [
+        ...g.injuries.map((i) => `${getInjuryName(i)} (${i.days}d)`),
+        ...g.traumas.map((tr) => getTraumaName(tr)),
+      ].join(', ');
+      alerts.push(`
+        <div class="log-entry defy" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+          <div>
+            <div>${t('injuredWarnLine', { name: g.name, count: totalAfflictions })}</div>
+            <div class="muted" style="font-size:0.72rem">${names}</div>
+          </div>
+          <button class="btn btn-sm btn-primary alert-surgeon-btn" data-gid="${g.id}" ${state.resources.gold < 35 ? 'disabled' : ''}>${t('surgeonBtn')}</button>
+        </div>
+      `);
     }
     if (g.fatigue >= 50) {
       alerts.push(`<div class="log-entry crowd">${t('tiredWarnLine', { name: g.name, val: Math.round(g.fatigue) })}</div>`);
@@ -306,6 +319,21 @@ function renderGeneralTab(container, alive, state, actions, root) {
     actions.toast(t('feastToast'));
     actions.saveAndRefresh();
     renderLudusView(root, state, actions);
+  });
+
+  container.querySelectorAll('.alert-surgeon-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = alive.find((x) => x.id === btn.dataset.gid);
+      if (!target || state.resources.gold < 35 || (!target.injuries.length && !target.traumas.length)) return;
+      audio.playClick();
+      state.resources.gold -= 35;
+      if (target.injuries.length) target.injuries.shift();
+      else if (target.traumas.length) target.traumas.shift();
+      target.hp = Math.min(target.maxHp, target.hp + 20);
+      actions.toast(t('surgeonToast', { name: target.name }));
+      actions.saveAndRefresh();
+      renderLudusView(root, state, actions);
+    });
   });
 }
 
@@ -494,9 +522,6 @@ function openQuickTrainModal(g, alive, state, actions, root) {
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap">
         <button class="btn btn-sm" id="modal-bath-btn" ${(state.resources.gold < 20 || (g.hp >= g.maxHp && g.fatigue <= 0)) ? 'disabled' : ''}>${t('bathWineBtn')}</button>
-        ${(g.injuries.length || g.traumas.length)
-          ? `<button class="btn btn-sm btn-primary" id="modal-surgeon-btn" ${state.resources.gold < 35 ? 'disabled' : ''}>${t('surgeonBtn')}</button>`
-          : ''}
         <button class="btn btn-sm" id="modal-rest-btn" ${alreadyTrained ? 'disabled' : ''}>${t('restBtn')}</button>
       </div>
     </div>
@@ -578,19 +603,6 @@ function openQuickTrainModal(g, alive, state, actions, root) {
       g.fatigue = Math.max(0, g.fatigue - 20);
       g.morale = Math.min(100, g.morale + 6);
       actions.toast(t('bathWineToast', { name: g.name }));
-      actions.saveAndRefresh();
-      actions.closeModal();
-      openQuickTrainModal(g, alive, state, actions, root);
-    });
-
-    box.querySelector('#modal-surgeon-btn')?.addEventListener('click', () => {
-      if (state.resources.gold < 35 || (!g.injuries.length && !g.traumas.length)) return;
-      audio.playClick();
-      state.resources.gold -= 35;
-      if (g.injuries.length) g.injuries.shift();
-      else if (g.traumas.length) g.traumas.shift();
-      g.hp = Math.min(g.maxHp, g.hp + 20);
-      actions.toast(t('surgeonToast', { name: g.name }));
       actions.saveAndRefresh();
       actions.closeModal();
       openQuickTrainModal(g, alive, state, actions, root);
