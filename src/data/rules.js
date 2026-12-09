@@ -87,17 +87,45 @@ export const ARENA_RULES = {
       detail: 'Soylular mermer tribünleri doldurdu! Halkın Gözdesi 65 ile başlar, 1.5× hızlı artar ve zafer +%35 ekstra Coin kazandırır.',
     },
   },
+  trap_pit: {
+    id: 'trap_pit',
+    icon: '⚠️',
+    en: {
+      name: 'Spikes & Fire Vents',
+      shortDesc: 'Timed floor spike grates & flame vents erupt across the sand — Dodge Rolls leap clear!',
+      detail: 'Concealed iron spike grates and blazing brazier vents cycle across the arena floor. Keep fighters mobile or use agile Dodge Rolls to vault over active hazards!',
+    },
+    tr: {
+      name: 'Kazık ve Alev Tuzakları',
+      shortDesc: 'Zeminden zamanlı çıkan demir kazıklar ve alev ızgaraları — takla ile sıyrılabilirsin!',
+      detail: 'Kumun altına gizlenmiş demir kazık ızgaraları ve alev püskürten menfezler belirli aralıklarla patlar. Pozisyon emirleriyle kaçın veya taklayla üzerinden atla!',
+    },
+  },
+  bestiarii: {
+    id: 'bestiarii',
+    icon: '🦁',
+    en: {
+      name: 'Bestiarii — Arena Beasts',
+      shortDesc: 'Wild Numidian Lions and Roman War Hounds prowl the sand alongside enemy handlers!',
+      detail: 'The gates unleash ferocious arena beasts: heavy Numidian Lions (Pounce + Bleed) and fast War Hounds (Pack Frenzy bonus) fighting beside human tamers!',
+    },
+    tr: {
+      name: 'Bestiarii — Arena Canavarları',
+      shortDesc: 'Vahşi Numidya Aslanları ve Roma Savaş Tazıları düşman terbiyecileriyle birlikte kuma salınır!',
+      detail: 'Kapılardan vahşi arena hayvanları fırlar: sıçrayarak kanatan ağır Numidya Aslanları ve sürü halinde güçlenen hızlı Savaş Tazılarıyla yüzleş!',
+    },
+  },
 };
 
 export const RULE_IDS = Object.keys(ARENA_RULES);
 
 export function pickRandomRule(nodeType = 'arena', tier = 1) {
   if (nodeType === 'boss') {
-    const bossPool = ['emperor_games', 'no_mercy_ring', 'blood_sand'];
+    const bossPool = ['emperor_games', 'no_mercy_ring', 'blood_sand', 'trap_pit'];
     return bossPool[Math.floor(Math.random() * bossPool.length)];
   }
   const pool = tier <= 1
-    ? ['chained_pairs', 'duel_gauntlet', 'blood_sand', 'emperor_games']
+    ? ['chained_pairs', 'duel_gauntlet', 'blood_sand', 'emperor_games', 'trap_pit', 'bestiarii']
     : RULE_IDS;
   return pool[Math.floor(Math.random() * pool.length)];
 }

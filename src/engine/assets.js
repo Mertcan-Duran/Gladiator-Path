@@ -8,6 +8,14 @@ const BACKDROP_PATHS = {
   ludus: 'assets/bg/ludus_courtyard.png',
 };
 
+const LION_PORTRAIT_SVG = `data:image/svg+xml;utf8,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" fill="#23160f"/><rect x="2" y="2" width="28" height="28" fill="#2f1c12" stroke="#b37a32" stroke-width="2"/><path d="M6 12L9 6h14l3 6-2 12-8 4-8-4z" fill="#7a3e16"/><path d="M9 12l2-4h10l2 4-1 10-6 3-6-3z" fill="#d99a3c"/><rect x="11" y="13" width="3" height="2" fill="#fff09a"/><rect x="18" y="13" width="3" height="2" fill="#fff09a"/><path d="M13 18h6l-3 4z" fill="#3a190c"/><path d="M12 22h8v2h-8z" fill="#f5ead4"/></svg>'
+)}`;
+
+const HOUND_PORTRAIT_SVG = `data:image/svg+xml;utf8,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" fill="#23160f"/><rect x="2" y="2" width="28" height="28" fill="#2c1d18" stroke="#8c6338" stroke-width="2"/><path d="M7 10l2-5 4 4h6l4-4 2 5-1 11-8 5-8-5z" fill="#4f3526"/><path d="M10 13h12l-2 9-4 3-4-3z" fill="#754f38"/><rect x="11" y="14" width="3" height="2" fill="#ffcf70"/><rect x="18" y="14" width="3" height="2" fill="#ffcf70"/><rect x="14" y="18" width="4" height="3" fill="#1e120c"/><path d="M11 24l5 3 5-3v2l-5 3-5-3z" fill="#c79b3e"/></svg>'
+)}`;
+
 const SPRITE_PATHS = {
   gladius: 'assets/sprites/gladius.png',
   dual_sicae: 'assets/sprites/dual_sicae.png',
@@ -16,6 +24,8 @@ const SPRITE_PATHS = {
   heavy_axe: 'assets/sprites/heavy_axe.png',
   daggers: 'assets/sprites/daggers.png',
   boss: 'assets/sprites/boss_spiculus.png',
+  lion_claws: LION_PORTRAIT_SVG,
+  hound_fangs: HOUND_PORTRAIT_SVG,
 };
 
 export const WALK_FRAME_COUNT = 6;

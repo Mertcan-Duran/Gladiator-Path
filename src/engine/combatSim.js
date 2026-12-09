@@ -55,11 +55,12 @@ export const FAST_ROLL_CONFIG = {
 };
 
 export class CombatSimulation {
-  constructor({ playerTeam, enemyTeam, school, ruleId = 'emperor_games', isBoss = false, isFinalBoss = false }) {
+  constructor({ playerTeam, enemyTeam, school, ruleId = 'emperor_games', isBoss = false, isFinalBoss = false, contract = null }) {
     this.school = school;
     this.ruleId = ruleId || 'emperor_games';
     this.isBoss = isBoss;
     this.isFinalBoss = isFinalBoss;
+    this.contract = contract;
     this.time = 0;
     this.speed = 1; // 0 = paused, 0.35 = slowmo, 1 = normal, 1.75 = fast
     this.shoutCooldown = 0;
@@ -68,6 +69,11 @@ export class CombatSimulation {
     this.chains = [];
     this.arenaProps = [];
     this.chainMode = null;
+    this.crowdDrops = [];
+    this.crowdDropTimer = 6.5;
+    this.crowdDropThresholds = [62, 76, 90];
+    this.crowdDropTriggered = new Set();
+    this.arenaTraps = [];
     this.roarTriggered = false;
     this.bossSurgeTriggered = false;
     this.finished = false;
@@ -92,7 +98,17 @@ export class CombatSimulation {
     this.shakeDuration = 0.15;
     this.shakeIntensity = 0;
     this.logs = [];
-    this.stats = { ordersGiven: 0, ordersObeyed: 0, ordersDefied: 0, playerKills: 0, bonusGold: 0 };
+    this.stats = {
+      ordersGiven: 0,
+      ordersObeyed: 0,
+      ordersDefied: 0,
+      playerKills: 0,
+      bonusGold: 0,
+      playerCrits: 0,
+      playerPickups: 0,
+      retreatIssued: false,
+      maxFavor: this.crowdFavor,
+    };
 
     const isDuel = this.ruleId === 'duel_gauntlet';
     this.units = [];
@@ -118,6 +134,11 @@ export class CombatSimulation {
 
     if (this.ruleId === 'chained_pairs') {
       this._setupIronChains(pUnits, eUnits);
+    }
+    if (this.ruleId === 'trap_pit') {
+      this._setupArenaTraps(5);
+    } else if (this.isBoss && this.ruleId !== 'chained_pairs') {
+      this._setupArenaTraps(2);
     }
 
     const rLoc = getRuleLoc(this.ruleId, getLang());
@@ -196,6 +217,11 @@ export class CombatSimulation {
       rollTrailColor: '#e6cfa3',
       rollDustAccum: 0,
       rollAfterimageAccum: 0,
+      furyTimer: 0,
+      aegisTimer: 0,
+      pounceCooldown: g.beastType === 'arena_lion' ? 2.2 : 999,
+      trapImmuneTimer: 0,
+      burnFloatCooldown: 0,
       damageDealt: 0,
       killsThisMatch: 0,
     };
@@ -236,6 +262,7 @@ export class CombatSimulation {
 
       if (evalRes.obeyed) {
         this.stats.ordersObeyed += 1;
+        if (evalRes.appliedCommand === 'retreat') this.stats.retreatIssued = true;
         u.order = {
           command: evalRes.appliedCommand,
           targetId,
@@ -312,9 +339,12 @@ export class CombatSimulation {
     const dt = clampedRaw * this.speed;
     this.time += dt;
     if (this.shoutCooldown > 0) this.shoutCooldown = Math.max(0, this.shoutCooldown - dt);
+    this.stats.maxFavor = Math.max(this.stats.maxFavor, this.crowdFavor);
 
     this._updateEffects(dt);
     this._updateNetProjectiles(dt);
+    this._updateCrowdDrops(dt);
+    this._updateArenaTraps(dt);
 
     // One-by-One Duel Gauntlet: promote waiting reserves onto the sand when active duelist falls
     if (this.ruleId === 'duel_gauntlet') {
@@ -595,6 +625,234 @@ export class CombatSimulation {
     return { ok: false, reason: 'No intact chain' };
   }
 
+  orderGrabDrop(unitIds, dropId) {
+    if (this.finished) return { ok: false };
+    const drop = this.crowdDrops.find((d) => d.id === dropId && !d.collected && d.flight >= 1);
+    if (!drop) return { ok: false };
+    const actors = this.units.filter((u) => unitIds.includes(u.id) && u.team === 'player' && u.state === 'alive');
+    if (!actors.length) return { ok: false };
+    const sorted = [...actors].sort((a, b) => Math.hypot(a.x - drop.x, a.y - drop.y) - Math.hypot(b.x - drop.x, b.y - drop.y));
+    const runner = sorted[0];
+    runner.order = {
+      command: 'grab_drop',
+      targetDropId: drop.id,
+      timer: 6.5,
+      defying: false,
+    };
+    runner.speechBubble = { text: getCommandLabel('grab_drop'), color: '#79e29b', timer: 1.8 };
+    audio.playShout(true);
+    return { ok: true };
+  }
+
+  _setupArenaTraps(count = 5) {
+    const spots5 = [
+      { kind: 'spike', x: ARENA_CX - 150, y: ARENA_CY - 68 },
+      { kind: 'fire_vent', x: ARENA_CX + 150, y: ARENA_CY - 68 },
+      { kind: 'spike', x: ARENA_CX, y: ARENA_CY },
+      { kind: 'fire_vent', x: ARENA_CX - 150, y: ARENA_CY + 68 },
+      { kind: 'spike', x: ARENA_CX + 150, y: ARENA_CY + 68 },
+    ];
+    const spots2 = [
+      { kind: 'spike', x: ARENA_CX - 115, y: ARENA_CY - 55 },
+      { kind: 'fire_vent', x: ARENA_CX + 115, y: ARENA_CY + 55 },
+    ];
+    const chosen = count >= 5 ? spots5 : spots2;
+    chosen.forEach((sp, idx) => {
+      this.arenaTraps.push({
+        id: `trap_${idx + 1}`,
+        kind: sp.kind,
+        x: sp.x,
+        y: sp.y,
+        r: 24,
+        phase: 'idle',
+        timer: 1.4 + idx * 0.75,
+        maxTimer: 3.6,
+        hitIds: new Set(),
+      });
+    });
+  }
+
+  _spawnCrowdDrop(forcedKind = null) {
+    const aliveP = this.getLiving('player');
+    const hurtAlly = aliveP.some((u) => u.hp < u.maxHp * 0.65);
+    const pool = hurtAlly
+      ? ['wine', 'wine', 'coin_pouch', 'fury_oil', 'aegis_charm']
+      : ['coin_pouch', 'fury_oil', 'aegis_charm', 'wine'];
+    const kind = forcedKind || pool[Math.floor(Math.random() * pool.length)];
+
+    let tx = ARENA_CX + (Math.random() * 440 - 220);
+    let ty = ARENA_CY + (Math.random() * 190 - 95);
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const cx = ARENA_CX + (Math.random() * 440 - 220);
+      const cy = ARENA_CY + (Math.random() * 190 - 95);
+      const nearProp = this.arenaProps.some((p) => p.kind === 'pillar' && Math.hypot(p.x - cx, p.y - cy) < 48);
+      const nearTrap = this.arenaTraps.some((tr) => Math.hypot(tr.x - cx, tr.y - cy) < 44);
+      if (!nearProp && !nearTrap) {
+        tx = cx;
+        ty = cy;
+        break;
+      }
+    }
+    const clamped = this._clampInsideArena(tx, ty);
+    const fromTop = Math.random() < 0.7;
+    const startX = Math.max(80, Math.min(ARENA_W - 80, clamped.x + (Math.random() * 140 - 70)));
+    const startY = fromTop ? 58 : (ARENA_CY + ARENA_RY + 22);
+
+    this.crowdDrops.push({
+      id: `drop_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      kind,
+      x: clamped.x,
+      y: clamped.y,
+      startX,
+      startY,
+      flight: 0,
+      life: 22,
+      bobPhase: Math.random() * 6,
+      collected: false,
+    });
+    this.addLog(t('crowdTossLog', { item: t(`crowdDrop_${kind}`) }), 'crowd');
+  }
+
+  _updateCrowdDrops(dt) {
+    // Threshold bursts as Favor rises + steady periodic crowd tosses
+    for (const thr of this.crowdDropThresholds) {
+      if (this.crowdFavor >= thr && !this.crowdDropTriggered.has(thr)) {
+        this.crowdDropTriggered.add(thr);
+        if (this.crowdDrops.length < 3) this._spawnCrowdDrop();
+      }
+    }
+    this.crowdDropTimer -= dt;
+    if (this.crowdDropTimer <= 0) {
+      this.crowdDropTimer = 10.5 + Math.random() * 3.0;
+      if (this.crowdDrops.length < 3) this._spawnCrowdDrop();
+    }
+
+    const living = this.units.filter((u) => u.state === 'alive');
+    for (let i = this.crowdDrops.length - 1; i >= 0; i--) {
+      const d = this.crowdDrops[i];
+      if (d.flight < 1) {
+        d.flight = Math.min(1, d.flight + dt * 1.55);
+        if (d.flight >= 1) {
+          audio.playPickup('land');
+          this.impactRings.push({ x: d.x, y: d.y + 4, r: 4, maxR: 22, color: '#e6c373', timer: 0.28, maxTimer: 0.28 });
+        }
+        continue;
+      }
+
+      d.life -= dt;
+      d.bobPhase += dt * 4;
+      if (d.life <= 0) {
+        this.crowdDrops.splice(i, 1);
+        continue;
+      }
+
+      const picker = living.find((u) => (
+        (d.kind !== 'coin_pouch' || u.team === 'player')
+        && Math.hypot(u.x - d.x, u.y - d.y) <= 28
+      ));
+      if (picker) {
+        d.collected = true;
+        let effectSummary = '';
+        let floatText = '';
+        let floatCol = '#7ee29a';
+        if (d.kind === 'wine') {
+          picker.hp = Math.min(picker.maxHp, picker.hp + 38);
+          picker.stamina = Math.min(picker.maxStamina, picker.stamina + 35);
+          effectSummary = '+38 HP & +35 ST';
+          floatText = '+38 HP';
+          floatCol = '#6ee684';
+        } else if (d.kind === 'coin_pouch') {
+          this.stats.bonusGold += 30;
+          this.crowdFavor = Math.min(100, this.crowdFavor + 5);
+          effectSummary = '+30 Coin';
+          floatText = t('floatCoin', { gold: 30 });
+          floatCol = '#f2c96d';
+        } else if (d.kind === 'fury_oil') {
+          picker.furyTimer = 10;
+          effectSummary = '+28% DMG & +18% SPD';
+          floatText = t('floatFury');
+          floatCol = '#ff884d';
+        } else {
+          picker.aegisTimer = 10;
+          effectSummary = '+28% BLK & -25% DMG';
+          floatText = t('floatAegis');
+          floatCol = '#85d6ff';
+        }
+        if (picker.team === 'player') this.stats.playerPickups += 1;
+        audio.playPickup(d.kind);
+        this.impactRings.push({ x: d.x, y: d.y, r: 6, maxR: 32, color: floatCol, timer: 0.3, maxTimer: 0.3 });
+        this.floatingNumbers.push({ x: picker.x, y: picker.y - 42, text: floatText, color: floatCol, isCrit: true, vy: -34, timer: 1.05, maxTimer: 1.05 });
+        this.addLog(t('pickupGrabLog', { name: picker.source.name, item: t(`crowdDrop_${d.kind}`), effect: effectSummary }), picker.team === 'player' ? 'obey' : 'defy');
+        for (const u of this.units) {
+          if (u.order?.command === 'grab_drop' && u.order?.targetDropId === d.id) {
+            u.order = null;
+          }
+        }
+        this.crowdDrops.splice(i, 1);
+      }
+    }
+  }
+
+  _updateArenaTraps(dt) {
+    if (!this.arenaTraps.length) return;
+    const living = this.units.filter((u) => u.state === 'alive');
+    for (const trap of this.arenaTraps) {
+      trap.timer -= dt;
+      if (trap.timer <= 0) {
+        if (trap.phase === 'idle') {
+          trap.phase = 'telegraph';
+          trap.timer = 1.15;
+          trap.maxTimer = 1.15;
+          trap.hitIds.clear();
+        } else if (trap.phase === 'telegraph') {
+          trap.phase = 'active';
+          trap.timer = trap.kind === 'spike' ? 1.1 : 1.6;
+          trap.maxTimer = trap.timer;
+          trap.hitIds.clear();
+          audio.playTrapTrigger(trap.kind);
+          this._spawnSparks(trap.x, trap.y, trap.kind === 'spike' ? 8 : 12);
+        } else {
+          trap.phase = 'idle';
+          trap.timer = 3.5 + Math.random() * 0.8;
+          trap.maxTimer = trap.timer;
+        }
+      }
+
+      if (trap.phase === 'active') {
+        for (const u of living) {
+          if (u.state !== 'alive' || u.rollTimer > 0) continue;
+          if (Math.hypot(u.x - trap.x, u.y - trap.y) > trap.r + 6) continue;
+          if (trap.kind === 'spike') {
+            if (trap.hitIds.has(u.id)) continue;
+            trap.hitIds.add(u.id);
+            const dmg = 16;
+            u.hp -= dmg;
+            u.flashTimer = 0.16;
+            u.staggerTimer = Math.max(u.staggerTimer, 0.45);
+            u.bleedStacks = Math.min(3, (u.bleedStacks || 0) + 1);
+            u.bleedTimer = 3.2;
+            u.bleedDps = 2.0 * u.bleedStacks;
+            this._spawnBlood(u.x, u.y, 10, null, 1.1);
+            this.floatingNumbers.push({ x: u.x, y: u.y - 38, text: t('floatSpikeHit', { dmg }), color: '#ff7066', isCrit: true, vy: -32, timer: 0.95, maxTimer: 0.95 });
+            this.addLog(t('trapSpikeLog', { name: u.source.name, dmg }), 'defy');
+            if (u.hp <= 0) this._downUnit(u, null, t('trapSpikeLog', { name: u.source.name, dmg }));
+          } else {
+            u.hp -= 14 * dt;
+            if (Math.random() < dt * 7) {
+              this.particles.push({ x: u.x + (Math.random() * 10 - 5), y: u.y - 8, vx: (Math.random() - 0.5) * 26, vy: -42, color: '#ff8533', size: 3, timer: 0.3, maxTimer: 0.3 });
+            }
+            if (u.burnFloatCooldown <= 0) {
+              u.burnFloatCooldown = 0.7;
+              this.floatingNumbers.push({ x: u.x, y: u.y - 36, text: t('floatBurn'), color: '#ff9c3b', vy: -28, timer: 0.7, maxTimer: 0.7 });
+              this.addLog(t('trapFireLog', { name: u.source.name }), 'defy');
+            }
+            if (u.hp <= 0) this._downUnit(u, null, t('trapFireLog', { name: u.source.name }));
+          }
+        }
+      }
+    }
+  }
+
   _damageChain(c, dmg, attacker, hitX, hitY) {
     if (!c || !c.intact) return;
     const mult = attacker?.source?.weapon?.archetype === 'heavy_axe' ? 1.45 : 1.0;
@@ -767,6 +1025,11 @@ export class CombatSimulation {
     if (u.flashTimer > 0) u.flashTimer -= dt;
     if (u.shieldRaiseTimer > 0) u.shieldRaiseTimer -= dt;
     if (u.staggerTimer > 0) u.staggerTimer -= dt;
+    if (u.furyTimer > 0) u.furyTimer = Math.max(0, u.furyTimer - dt);
+    if (u.aegisTimer > 0) u.aegisTimer = Math.max(0, u.aegisTimer - dt);
+    if (u.pounceCooldown > 0) u.pounceCooldown = Math.max(0, u.pounceCooldown - dt);
+    if (u.trapImmuneTimer > 0) u.trapImmuneTimer = Math.max(0, u.trapImmuneTimer - dt);
+    if (u.burnFloatCooldown > 0) u.burnFloatCooldown = Math.max(0, u.burnFloatCooldown - dt);
     const recoilDecay = Math.pow(0.001, dt);
     u.hitRecoilX *= recoilDecay;
     u.hitRecoilY *= recoilDecay;
@@ -976,8 +1239,42 @@ export class CombatSimulation {
       }
     }
 
+    // Arena Lion leaping Pounce
+    if (u.source.beastType === 'arena_lion' && u.pounceCooldown <= 0 && target && cmd !== 'retreat' && u.rootedTimer <= 0) {
+      const pDist = Math.hypot(target.x - u.x, target.y - u.y);
+      if (pDist >= 68 && pDist <= 165) {
+        const pang = Math.atan2(target.y - u.y, target.x - u.x);
+        const dest = this._clampInsideArena(target.x - Math.cos(pang) * 34, target.y - Math.sin(pang) * 26);
+        [0, 0.45, 0.8].forEach((f) => {
+          this.afterimages.push({
+            x: u.x + (dest.x - u.x) * f,
+            y: u.y + (dest.y - u.y) * f,
+            facing: pang,
+            source: u.source,
+            team: u.team,
+            color: '#f2be5c',
+            timer: 0.34,
+            maxTimer: 0.34,
+          });
+        });
+        u.x = dest.x;
+        u.y = dest.y;
+        u.facing = pang;
+        u.pounceCooldown = 6.2;
+        audio.playBeastRoar('arena_lion');
+        this.floatingNumbers.push({ x: u.x, y: u.y - 36, text: t('beastPounceFloat'), color: '#f2be5c', vy: -30, timer: 0.9, maxTimer: 0.9 });
+        this._executeSingleStrike(u, target, cmd, { dmgMult: 1.25 });
+        if (target.state === 'alive') {
+          target.staggerTimer = Math.max(target.staggerTimer, 0.35);
+          target.bleedStacks = Math.min(3, (target.bleedStacks || 0) + 1);
+          target.bleedTimer = 3.5;
+          target.bleedDps = 2.0 * target.bleedStacks;
+        }
+      }
+    }
+
     // Movement & Engagement logic per command
-    let moveSpeed = u.derived.moveSpeed * (this.roarTriggered && u.team === 'player' ? 1.1 : 1.0);
+    let moveSpeed = u.derived.moveSpeed * (this.roarTriggered && u.team === 'player' ? 1.1 : 1.0) * (u.furyTimer > 0 ? 1.12 : 1.0);
     let goalX = u.x;
     let goalY = u.y;
     let wantsAttack = false;
@@ -993,7 +1290,17 @@ export class CombatSimulation {
       moveSpeed *= 0.68;
     }
 
-    if (cmd === 'break_chain') {
+    if (cmd === 'grab_drop') {
+      const drop = this.crowdDrops.find((d) => d.id === u.order?.targetDropId && !d.collected && d.flight >= 1);
+      if (!drop) {
+        u.order = null;
+      } else {
+        goalX = drop.x;
+        goalY = drop.y;
+        u.facing = Math.atan2(drop.y - u.y, drop.x - u.x);
+        moveSpeed *= 1.15;
+      }
+    } else if (cmd === 'break_chain') {
       const c = this.chains.find((ch) => ch.intact && ch.id === u.order?.targetChainId)
         || this.chains.find((ch) => ch.intact && (ch.aId === u.id || ch.bId === u.id));
       const ep = c ? this.getChainEndpoints(c) : null;
@@ -1155,6 +1462,40 @@ export class CombatSimulation {
       }
     }
 
+    // Opportunistic nearby crowd toss pickup when fighting autonomously
+    if (!u.order && this.crowdDrops.length) {
+      const landed = this.crowdDrops.filter((d) => !d.collected && d.flight >= 1);
+      if (landed.length) {
+        const wantWine = u.hp < u.maxHp * 0.62
+          ? landed.find((d) => d.kind === 'wine' && Math.hypot(d.x - u.x, d.y - u.y) < 140)
+          : null;
+        const wantCoin = (!wantWine && u.team === 'player')
+          ? landed.find((d) => d.kind === 'coin_pouch' && Math.hypot(d.x - u.x, d.y - u.y) < 90)
+          : null;
+        const autoDrop = wantWine || wantCoin;
+        if (autoDrop) {
+          goalX = autoDrop.x;
+          goalY = autoDrop.y;
+          wantsAttack = false;
+        }
+      }
+    }
+
+    // Steer gently around telegraphed / active floor traps when moving
+    if (this.arenaTraps.length && cmd !== 'hold') {
+      for (const trap of this.arenaTraps) {
+        if (trap.phase === 'idle') continue;
+        const tdx = u.x - trap.x;
+        const tdy = u.y - trap.y;
+        const td = Math.hypot(tdx, tdy) || 1;
+        if (td < trap.r + 36) {
+          const push = ((trap.r + 36 - td) / (trap.r + 36)) * 65;
+          goalX += (tdx / td) * push;
+          goalY += (tdy / td) * push;
+        }
+      }
+    }
+
     // Move toward goal
     const gdx = goalX - u.x;
     const gdy = goalY - u.y;
@@ -1273,7 +1614,9 @@ export class CombatSimulation {
 
   _performStrike(attacker, defender, cmd) {
     const w = attacker.source.weapon;
-    const speedBonus = (cmd === 'finish' ? 1.2 : 1.0) * (this.roarTriggered && attacker.team === 'player' ? 1.12 : 1.0);
+    const speedBonus = (cmd === 'finish' ? 1.2 : 1.0)
+      * (this.roarTriggered && attacker.team === 'player' ? 1.12 : 1.0)
+      * (attacker.furyTimer > 0 ? 1.18 : 1.0);
     attacker.attackCooldown = 1 / Math.max(0.45, attacker.derived.attackSpeed * speedBonus);
     attacker.stamina = Math.max(0, attacker.stamina - w.staminaCost);
     attacker.facing = Math.atan2(defender.y - attacker.y, defender.x - attacker.x);
@@ -1438,7 +1781,7 @@ export class CombatSimulation {
     }
 
     // Block check
-    let blockChance = defender.derived.blockChance;
+    let blockChance = defender.derived.blockChance + (defender.aegisTimer > 0 ? 28 : 0);
     if (defCmd === 'defend') blockChance += 34;
     else if (defCmd === 'hold') blockChance += 18;
     else if (defCmd === 'finish') blockChance -= 25;
@@ -1528,6 +1871,19 @@ export class CombatSimulation {
     if (this.ruleId === 'blood_sand') dmg *= 1.25;
     if (cmd === 'finish') dmg *= 1.32;
     if (defCmd === 'finish') dmg *= 1.25;
+    if (attacker.furyTimer > 0) dmg *= 1.28;
+
+    let isPackFrenzy = false;
+    if (w.special === 'pack_bleed') {
+      const packBuddy = this.getLiving(attacker.team).some(
+        (ally) => ally.id !== attacker.id && Math.hypot(ally.x - defender.x, ally.y - defender.y) <= 68
+      );
+      if (packBuddy) {
+        dmg *= 1.25;
+        isPackFrenzy = true;
+        if (Math.random() < 0.35) audio.playBeastRoar('war_hound');
+      }
+    }
 
     let isBackstab = false;
     if (w.archetype === 'daggers') {
@@ -1565,6 +1921,9 @@ export class CombatSimulation {
     if (defender.source.armor?.passiveId === 'unbroken' && defender.hp / Math.max(1, defender.maxHp) < 0.4) {
       finalDmg = Math.max(3, Math.round(finalDmg * 0.75));
     }
+    if (defender.aegisTimer > 0) {
+      finalDmg = Math.max(2, Math.round(finalDmg * 0.75));
+    }
 
     defender.hp -= finalDmg;
     defender.flashTimer = isCrit ? 0.22 : 0.15;
@@ -1601,8 +1960,9 @@ export class CombatSimulation {
       defender.y = pushed.y;
     }
 
-    // Stacking Bleed (Dimachaerus) & Spear Hold Brace
-    if ((w.special === 'bleed' && Math.random() < 0.5) || (this.ruleId === 'blood_sand' && Math.random() < 0.25)) {
+    // Stacking Bleed (Dimachaerus, Bestiarii beasts) & Spear Hold Brace
+    const beastBleed = (w.special === 'pounce_bleed' || w.special === 'pack_bleed') && Math.random() < 0.4;
+    if ((w.special === 'bleed' && Math.random() < 0.5) || beastBleed || (this.ruleId === 'blood_sand' && Math.random() < 0.25)) {
       defender.bleedStacks = Math.min(3, (defender.bleedStacks || 0) + 1);
       defender.bleedTimer = 4.2;
       defender.bleedDps = 2.1 * defender.bleedStacks;
@@ -1620,6 +1980,8 @@ export class CombatSimulation {
     } else if (isSkewer) {
       this.impactRings.push({ x: hitX, y: hitY, r: 5, maxR: 40, color: '#79d2de', timer: 0.26, maxTimer: 0.26 });
       this.floatingNumbers.push({ x: defender.x, y: defender.y - 54, text: t('floatSkewer'), color: '#79d2de', vy: -32, timer: 0.95, maxTimer: 0.95 });
+    } else if (isPackFrenzy) {
+      this.floatingNumbers.push({ x: attacker.x, y: attacker.y - 34, text: t('packFrenzyFloat'), color: '#f2be5c', vy: -26, timer: 0.75, maxTimer: 0.75 });
     }
 
     audio.playSwordHit(isCrit || w.special === 'cleave_break' || forceImpale);
@@ -1659,8 +2021,10 @@ export class CombatSimulation {
     });
 
     if (isCrit && attacker.team === 'player') {
+      this.stats.playerCrits += 1;
       const gain = this.ruleId === 'emperor_games' ? 9 : 6;
       this.crowdFavor = Math.min(100, this.crowdFavor + gain);
+      audio.playCrowdReaction(0.55);
     }
 
     if (defender.hp <= 0) {
@@ -1690,7 +2054,9 @@ export class CombatSimulation {
     this.impactRings.push({ x: defender.x, y: defender.y - 8, r: 8, maxR: 62, color: '#c91c1c', timer: 0.36, maxTimer: 0.36 });
     this.hitFlashes.push({ x: defender.x, y: defender.y - 12, color: '#ff3838', core: '#fff5e0', radius: 34, rays: 8, timer: 0.22, maxTimer: 0.22 });
     this._triggerImpactFeel(10.5, 0.28, 0.075);
-    this.droppedGear.push({ x: defender.x + 14, y: defender.y + 8, angle: Math.random() * 3 });
+    if (!defender.source.isBeast) {
+      this.droppedGear.push({ x: defender.x + 14, y: defender.y + 8, angle: Math.random() * 3 });
+    }
     audio.playDeathBell();
 
     // Break any iron chain attached to the fallen fighter
@@ -1738,7 +2104,9 @@ export class CombatSimulation {
       this.addLog(t('victoryLog'), 'crowd');
       const downedEnemies = this.units.filter((u) => u.team === 'enemy' && u.state !== 'alive');
       if (downedEnemies.length) {
-        this.polliceVersoTarget = downedEnemies.find((e) => e.source.isBoss) || downedEnemies[0];
+        this.polliceVersoTarget = downedEnemies.find((e) => e.source.isBoss)
+          || downedEnemies.find((e) => !e.source.isBeast)
+          || null;
       }
     } else {
       audio.playDeathBell();

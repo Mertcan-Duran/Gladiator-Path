@@ -100,7 +100,7 @@ function buildArenaBackdrop() {
   return off;
 }
 
-export function renderArena(canvas, sim, { selectedUnitIds = [], hoverUnitId = null, hoverChainId = null, targetEnemyId = null, targetMode = null }) {
+export function renderArena(canvas, sim, { selectedUnitIds = [], hoverUnitId = null, hoverChainId = null, hoverDropId = null, targetEnemyId = null, targetMode = null }) {
   if (!canvas || !sim) return;
   const ctx = canvas.getContext('2d');
   ctx.imageSmoothingEnabled = false;
@@ -164,6 +164,13 @@ export function renderArena(canvas, sim, { selectedUnitIds = [], hoverUnitId = n
     ctx.strokeStyle = '#3b3026';
     ctx.strokeRect(-7, -6, 14, 12);
     ctx.restore();
+  }
+
+  // Arena Floor Traps (spike grates & fire vents)
+  if (sim.arenaTraps && sim.arenaTraps.length) {
+    for (const trap of sim.arenaTraps) {
+      drawArenaTrap(ctx, trap, sim.time);
+    }
   }
 
   // Ring of Fire tightening hazard border
@@ -262,6 +269,12 @@ export function renderArena(canvas, sim, { selectedUnitIds = [], hoverUnitId = n
       isDowned: false,
       ref: prop,
     })),
+    ...(sim.crowdDrops || []).filter((d) => !d.collected && d.flight >= 1).map((drop) => ({
+      kind: 'drop',
+      y: drop.y,
+      isDowned: false,
+      ref: drop,
+    })),
   ].sort((a, b) => {
     if (a.isDowned && !b.isDowned) return -1;
     if (!a.isDowned && b.isDowned) return 1;
@@ -271,6 +284,8 @@ export function renderArena(canvas, sim, { selectedUnitIds = [], hoverUnitId = n
   for (const item of drawables) {
     if (item.kind === 'prop') {
       drawArenaProp(ctx, item.ref);
+    } else if (item.kind === 'drop') {
+      drawCrowdDrop(ctx, item.ref, hoverDropId === item.ref.id, sim.time);
     } else {
       drawGladiator25D(ctx, item.ref, {
         isSelected: selectedUnitIds.includes(item.ref.id),
@@ -279,6 +294,15 @@ export function renderArena(canvas, sim, { selectedUnitIds = [], hoverUnitId = n
         targetMode,
         time: sim.time,
       });
+    }
+  }
+
+  // In-flight crowd drops arcing from the tribunes above units
+  if (sim.crowdDrops && sim.crowdDrops.length) {
+    for (const drop of sim.crowdDrops) {
+      if (!drop.collected && drop.flight < 1) {
+        drawCrowdDrop(ctx, drop, false, sim.time);
+      }
     }
   }
 
@@ -866,9 +890,376 @@ function drawCrowdAndBanners(ctx, time, favor, enemyColor) {
   });
 }
 
+function drawArenaTrap(ctx, trap, time) {
+  const { x, y, r = 24, kind, phase } = trap;
+  ctx.save();
+
+  // Recessed bronze-iron floor grate base
+  ctx.fillStyle = '#201815';
+  ctx.strokeStyle = kind === 'spike' ? '#4a4f57' : '#7a4526';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(x, y, r, r * 0.62, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Inner grate slots / ember vents
+  ctx.fillStyle = '#0e0b0a';
+  const offsets = [[-11, -3], [0, -6], [11, -3], [-6, 3], [6, 3], [0, 0]];
+  offsets.forEach(([ox, oy]) => {
+    ctx.beginPath();
+    ctx.ellipse(x + ox, y + oy, 3.2, 2.0, 0, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  if (phase === 'telegraph') {
+    const pulse = 0.45 + 0.55 * Math.sin(time * 18);
+    ctx.strokeStyle = kind === 'spike'
+      ? `rgba(255, 82, 72, ${0.5 + pulse * 0.45})`
+      : `rgba(255, 160, 42, ${0.5 + pulse * 0.45})`;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.ellipse(x, y, r + 4, (r + 4) * 0.62, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    if (kind === 'spike') {
+      const jitter = Math.sin(time * 45) * 1.2;
+      ctx.fillStyle = '#adb6c4';
+      offsets.forEach(([ox, oy]) => {
+        ctx.fillRect(x + ox - 1 + jitter, y + oy - 4, 2, 4);
+      });
+    } else {
+      ctx.fillStyle = `rgba(255, 125, 36, ${0.35 + pulse * 0.4})`;
+      ctx.beginPath();
+      ctx.ellipse(x, y, r * 0.72, r * 0.42, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (phase === 'active') {
+    if (kind === 'spike') {
+      const prog = Math.min(1, (trap.maxTimer - trap.timer) / 0.12);
+      const h = 22 * Math.max(0.35, prog);
+      const spikePts = [[-12, -2], [-6, -7], [4, -7], [12, -2], [-8, 4], [0, 1], [8, 4]];
+      spikePts.forEach(([ox, oy]) => {
+        const sx = x + ox;
+        const sy = y + oy;
+        ctx.fillStyle = '#5c6470';
+        ctx.beginPath();
+        ctx.moveTo(sx - 3, sy);
+        ctx.lineTo(sx, sy - h);
+        ctx.lineTo(sx + 3, sy);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#e4ebf5';
+        ctx.beginPath();
+        ctx.moveTo(sx - 1.5, sy - 2);
+        ctx.lineTo(sx, sy - h);
+        ctx.lineTo(sx + 0.5, sy - 2);
+        ctx.closePath();
+        ctx.fill();
+      });
+    } else {
+      // Blazing layered fire vent column
+      ctx.fillStyle = 'rgba(255, 95, 25, 0.42)';
+      ctx.beginPath();
+      ctx.ellipse(x, y, r + 3, (r + 3) * 0.62, 0, 0, Math.PI * 2);
+      ctx.fill();
+      for (let f = 0; f < 5; f++) {
+        const fx = x - 11 + f * 5.5 + Math.sin(time * 22 + f) * 2.2;
+        const fh = 24 + Math.sin(time * 26 + f * 1.9) * 8;
+        ctx.fillStyle = '#ff4a1c';
+        ctx.beginPath();
+        ctx.moveTo(fx - 4, y + 2);
+        ctx.lineTo(fx, y - fh);
+        ctx.lineTo(fx + 4, y + 2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#ffaa30';
+        ctx.beginPath();
+        ctx.moveTo(fx - 2.2, y + 1);
+        ctx.lineTo(fx, y - fh * 0.68);
+        ctx.lineTo(fx + 2.2, y + 1);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#fff2a6';
+        ctx.fillRect(fx - 1, y - fh * 0.36, 2, 4);
+      }
+    }
+  }
+  ctx.restore();
+}
+
+function drawCrowdDrop(ctx, drop, isHovered, time) {
+  const inFlight = drop.flight < 1;
+  const p = Math.min(1, Math.max(0, drop.flight));
+  const gx = inFlight ? (drop.startX + (drop.x - drop.startX) * p) : drop.x;
+  const gy = inFlight ? (drop.startY + (drop.y - drop.startY) * p) : drop.y;
+  const zLift = inFlight ? Math.sin(p * Math.PI) * 76 : (Math.sin(drop.bobPhase) * 2.2);
+
+  ctx.save();
+  // Ground shadow
+  ctx.fillStyle = inFlight ? 'rgba(0,0,0,0.28)' : 'rgba(0,0,0,0.42)';
+  ctx.beginPath();
+  ctx.ellipse(gx, gy + 8, inFlight ? 8 : 11, inFlight ? 3.5 : 4.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Pulsing target beacon ring once landed
+  if (!inFlight) {
+    const pulse = 0.5 + 0.5 * Math.sin(time * 6 + drop.bobPhase);
+    const ringCol = drop.kind === 'wine'
+      ? `rgba(110, 230, 132, ${0.45 + pulse * 0.4})`
+      : drop.kind === 'coin_pouch'
+        ? `rgba(242, 201, 109, ${0.5 + pulse * 0.45})`
+        : drop.kind === 'fury_oil'
+          ? `rgba(255, 136, 77, ${0.5 + pulse * 0.45})`
+          : `rgba(133, 214, 255, ${0.5 + pulse * 0.45})`;
+    ctx.strokeStyle = isHovered ? '#ffffff' : ringCol;
+    ctx.lineWidth = isHovered ? 2.4 : 1.6;
+    ctx.beginPath();
+    ctx.ellipse(gx, gy + 6, 15 + pulse * 2, 7.5 + pulse, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  const ix = Math.round(gx);
+  const iy = Math.round(gy - zLift);
+  ctx.translate(ix, iy);
+
+  if (drop.kind === 'wine') {
+    // Crimson-terracotta amphora with golden handles
+    ctx.strokeStyle = '#d8a74a';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(-5, -3, 3.2, Math.PI * 0.5, Math.PI * 1.5);
+    ctx.arc(5, -3, 3.2, -Math.PI * 0.5, Math.PI * 0.5);
+    ctx.stroke();
+    ctx.fillStyle = '#a8362a';
+    ctx.strokeStyle = '#240f0c';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 5.5, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#d67c52';
+    ctx.fillRect(-2.5, -9, 5, 3);
+    ctx.fillStyle = '#6ee684';
+    ctx.fillRect(-1, -2, 2, 4);
+    ctx.fillRect(-2, -1, 4, 2);
+  } else if (drop.kind === 'coin_pouch') {
+    // Drawstring leather pouch + gleaming gold coins
+    ctx.fillStyle = '#6b4728';
+    ctx.strokeStyle = '#24160b';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.ellipse(0, 1, 6.5, 5.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#c49a45';
+    ctx.fillRect(-3, -6, 6, 2.5);
+    ctx.fillStyle = '#ffd55e';
+    ctx.fillRect(-4, -3, 3, 3);
+    ctx.fillRect(0, -4, 3, 3);
+    ctx.fillRect(2, -1, 3, 3);
+  } else if (drop.kind === 'fury_oil') {
+    // Glowing amber-red glass fury phial
+    ctx.fillStyle = 'rgba(255, 110, 40, 0.35)';
+    ctx.beginPath();
+    ctx.arc(0, 0, 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#e64c24';
+    ctx.strokeStyle = '#2b1008';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.arc(0, 1, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ffcf5c';
+    ctx.fillRect(-2, -7, 4, 3);
+    ctx.fillRect(-2, -1, 2, 2);
+  } else {
+    // Aegis Charm: azure-gold mini Roman shield medallion
+    ctx.fillStyle = '#2a78b8';
+    ctx.strokeStyle = '#f2c96d';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 6, 7.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#f2c96d';
+    ctx.fillRect(-1.5, -2.5, 3, 5);
+  }
+  ctx.restore();
+}
+
+function drawBeast25D(ctx, u, g, opts = {}) {
+  const { isHovered, isTargeted, time = 0 } = opts;
+  const x = u.x;
+  const y = u.y;
+  const isLion = g.beastType === 'arena_lion';
+  const dir = Math.cos(u.facing || 0) >= 0 ? 1 : -1;
+
+  // Ground shadow
+  ctx.beginPath();
+  ctx.ellipse(x, y + 11, isLion ? 20 : 15, isLion ? 7.5 : 5.5, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(0,0,0,0.44)';
+  ctx.fill();
+
+  if (u.state === 'downed' || u.state === 'dead') {
+    ctx.save();
+    ctx.translate(x, y + 5);
+    ctx.scale(dir, 1);
+    ctx.globalAlpha = 0.85;
+    ctx.fillStyle = isLion ? '#b87b2d' : '#573c2c';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, isLion ? 17 : 12, isLion ? 7 : 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    if (isLion) {
+      ctx.fillStyle = '#6b3412';
+      ctx.beginPath();
+      ctx.arc(10, -1, 7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#8b1414';
+    ctx.fillRect(-4, -2, 8, 4);
+    ctx.restore();
+    return;
+  }
+
+  // Target / hover ring
+  ctx.beginPath();
+  ctx.ellipse(x, y + 10, isLion ? 21 : 16, 8, 0, 0, Math.PI * 2);
+  if (isTargeted) {
+    ctx.strokeStyle = '#57d4eb';
+    ctx.lineWidth = 2.6;
+  } else if (isHovered) {
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.6;
+  } else {
+    ctx.strokeStyle = 'rgba(210, 62, 46, 0.52)';
+    ctx.lineWidth = 1.5;
+  }
+  ctx.stroke();
+
+  const stride = u.animState === 'move' ? Math.sin(u.walkPhase || 0) * 5.5 : 0;
+  const lunge = u.animState === 'strike' ? Math.sin((1 - (u.animTimer / Math.max(0.01, u.animMaxTimer || 0.35))) * Math.PI) * 8 * dir : 0;
+  const bob = u.animState === 'move' ? -Math.abs(Math.sin(u.walkPhase || 0)) * 2.2 : Math.sin(time * 3.5) * 0.9;
+  const rx = u.hitRecoilX || 0;
+  const ry = u.hitRecoilY || 0;
+
+  ctx.save();
+  ctx.translate(x + lunge + rx, y + ry + bob);
+  if (Math.abs(u.hurtTilt || 0) > 0.005) ctx.rotate(u.hurtTilt);
+  ctx.scale(dir, 1);
+  if (u.flashTimer > 0) ctx.filter = 'brightness(2.2)';
+
+  const bodyLen = isLion ? 18 : 13;
+  const bodyH = isLion ? 9 : 6.5;
+
+  // Tail
+  ctx.strokeStyle = isLion ? '#b87c2e' : '#4f3526';
+  ctx.lineWidth = isLion ? 2.4 : 2.0;
+  ctx.beginPath();
+  ctx.moveTo(-bodyLen + 2, -6);
+  ctx.quadraticCurveTo(-bodyLen - 7, -12 + Math.sin(time * 6) * 3, -bodyLen - 9, -4);
+  ctx.stroke();
+  if (isLion) {
+    ctx.fillStyle = '#5e2c0e';
+    ctx.beginPath();
+    ctx.arc(-bodyLen - 9, -4, 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Articulated 4 legs
+  ctx.strokeStyle = isLion ? '#9c6320' : '#402a1d';
+  ctx.lineWidth = isLion ? 3.5 : 2.6;
+  ctx.beginPath();
+  ctx.moveTo(-bodyLen + 5, -2); ctx.lineTo(-bodyLen + 4 - stride, 10);
+  ctx.moveTo(bodyLen - 5, -2); ctx.lineTo(bodyLen - 3 + stride, 10);
+  ctx.stroke();
+
+  // Body torso
+  ctx.fillStyle = isLion ? '#d49237' : '#694732';
+  ctx.strokeStyle = '#1f130c';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.ellipse(0, -5, bodyLen, bodyH, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Front legs
+  ctx.strokeStyle = isLion ? '#d49237' : '#694732';
+  ctx.lineWidth = isLion ? 3.8 : 2.8;
+  ctx.beginPath();
+  ctx.moveTo(-bodyLen + 8, -1); ctx.lineTo(-bodyLen + 9 + stride, 11);
+  ctx.moveTo(bodyLen - 7, -1); ctx.lineTo(bodyLen - 5 - stride, 11);
+  ctx.stroke();
+
+  if (isLion) {
+    // Dark bronze shaggy mane
+    ctx.fillStyle = '#6e3411';
+    ctx.beginPath();
+    ctx.arc(bodyLen - 3, -10, 10.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Snarling lion head
+    ctx.fillStyle = '#de9d3e';
+    ctx.beginPath();
+    ctx.arc(bodyLen + 1, -10, 6.8, 0, Math.PI * 2);
+    ctx.fill();
+    // Ears, eye & fangs
+    ctx.fillStyle = '#7a3b14';
+    ctx.fillRect(bodyLen - 3, -18, 3, 3);
+    ctx.fillStyle = '#fff099';
+    ctx.fillRect(bodyLen + 3, -12, 2.2, 2);
+    ctx.fillStyle = '#f5eedc';
+    ctx.fillRect(bodyLen + 4, -7, 3, 2);
+  } else {
+    // Spiked gold collar on War Hound
+    ctx.strokeStyle = '#d8a74a';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(bodyLen - 5, -10);
+    ctx.lineTo(bodyLen - 2, -2);
+    ctx.stroke();
+    // Hound head & pointed ear
+    ctx.fillStyle = '#754f38';
+    ctx.beginPath();
+    ctx.ellipse(bodyLen + 2, -10, 6.2, 4.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#472d1e';
+    ctx.beginPath();
+    ctx.moveTo(bodyLen - 1, -13); ctx.lineTo(bodyLen - 3, -19); ctx.lineTo(bodyLen + 2, -14);
+    ctx.fill();
+    ctx.fillStyle = '#ffcf70';
+    ctx.fillRect(bodyLen + 3, -12, 2, 2);
+    ctx.fillStyle = '#f5eedc';
+    ctx.fillRect(bodyLen + 5, -8, 2.5, 1.5);
+  }
+  ctx.filter = 'none';
+  ctx.restore();
+
+  // Overhead HP & Stamina bars
+  const barW = isLion ? 40 : 32;
+  const barY = y - (isLion ? 34 : 28);
+  ctx.fillStyle = 'rgba(0,0,0,0.75)';
+  ctx.fillRect(x - barW / 2 - 1, barY - 1, barW + 2, 7);
+  const hpPct = Math.max(0, u.hp / Math.max(1, u.maxHp));
+  ctx.fillStyle = '#d43f35';
+  ctx.fillRect(x - barW / 2, barY, barW * hpPct, 4.5);
+
+  ctx.font = 'bold 10px "Segoe UI", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#f5c470';
+  ctx.fillText(g.name, x, barY - 4);
+}
+
 export function drawGladiator25D(ctx, u, opts = {}) {
   const { isSelected, isHovered, isTargeted, time = 0 } = opts;
   const g = u.source;
+  if (g?.isBeast) {
+    drawBeast25D(ctx, u, g, opts);
+    return;
+  }
   const x = u.x;
   const y = u.y;
   const scale = g.isBoss ? 1.24 : 1.0;
@@ -953,6 +1344,26 @@ function drawStandingBody(ctx, u, g, scale, isSelected, isHovered, isTargeted, t
     ctx.lineWidth = 1.4;
   }
   ctx.stroke();
+
+  // Active Crowd Pickup Buff Auras (Fury / Aegis)
+  if ((u.furyTimer || 0) > 0) {
+    ctx.save();
+    ctx.strokeStyle = `rgba(255, 120, 48, ${0.55 + Math.sin(time * 10) * 0.25})`;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.ellipse(x, y + 9 * scale, 22 * scale, 9.5 * scale, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+  if ((u.aegisTimer || 0) > 0) {
+    ctx.save();
+    ctx.strokeStyle = `rgba(115, 208, 255, ${0.55 + Math.cos(time * 9) * 0.25})`;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(x, y - 14 * scale, 23 * scale, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
 
   // Murmillo Shield Wall tactical barrier arc when Defending or Holding
   if (g.weapon.archetype === 'gladius' && (u.order?.command === 'hold' || u.order?.command === 'defend')) {

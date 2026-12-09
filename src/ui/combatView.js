@@ -4,7 +4,7 @@
 import { ENEMY_SCHOOLS, BOSS_ENCOUNTERS } from '../data/names.js';
 import { TRAITS } from '../data/traits.js';
 import { createWeapon, createArmor, RARITIES } from '../data/equipment.js';
-import { createGladiator } from '../engine/gladiator.js';
+import { createGladiator, createBeast } from '../engine/gladiator.js';
 import { CombatSimulation, ARENA_W, ARENA_H } from '../engine/combatSim.js';
 import { renderArena } from '../engine/arenaRenderer.js';
 import { getGladiatorSpriteUrl } from '../engine/assets.js';
@@ -12,12 +12,14 @@ import { COMMANDS, getCommandLabel } from '../engine/obedience.js';
 import { audio } from '../engine/audio.js';
 import { t, getLang, getTraitLoc, getSchoolLoc, getItemName } from '../data/i18n.js';
 import { pickRandomRule, getRuleLoc } from '../data/rules.js';
+import { pickMatchContracts, getContractLoc, getContractLiveStatus, evaluateContract } from '../data/contracts.js';
 
 let rafId = null;
 let keyHandler = null;
 let activeSim = null;
 
 export function destroyCombatView() {
+  audio.stopCombatAmbience();
   if (rafId) {
     cancelAnimationFrame(rafId);
     rafId = null;
@@ -48,6 +50,35 @@ function buildEnemyTeam(node) {
   const school = getSchoolLoc(baseSchool);
   const isElite = node.type === 'elite';
   const scaledTier = Math.max(1, Math.round(tier * 0.72) + (isElite ? 1 : 0));
+
+  if (node.ruleId === 'bestiarii') {
+    const team = [
+      createGladiator({
+        tier: scaledTier,
+        traitBias: baseSchool.traitBias,
+        weapon: baseSchool.weapons[0] === 'spear' ? 'spear' : 'trident_net',
+        armor: baseSchool.armors[0] || 'medium',
+        statBoost: isElite ? 1 : 0,
+        hpMult: 0.95,
+        tunicColor: baseSchool.bannerColor,
+      }),
+      createBeast('arena_lion', scaledTier),
+      createBeast('war_hound', scaledTier),
+    ];
+    if (isElite || tier >= 6) {
+      team.push(createGladiator({
+        tier: scaledTier,
+        traitBias: baseSchool.traitBias,
+        weapon: baseSchool.weapons[1 % baseSchool.weapons.length] || 'gladius',
+        armor: baseSchool.armors[1 % baseSchool.armors.length] || 'medium',
+        statBoost: isElite ? 1 : 0,
+        hpMult: 0.95,
+        tunicColor: baseSchool.bannerColor,
+      }));
+    }
+    return { school, team, isBoss: false, isFinalBoss: false };
+  }
+
   const count = Math.min(4, Math.max(2, Math.floor((tier + 2) / 3) + (isElite ? 1 : 0)));
   const team = [];
   for (let i = 0; i < count; i++) {
@@ -76,8 +107,11 @@ export function renderCombatView(root, state, node, actions) {
   }
 
   let deployedIds = aliveRoster.map((g) => g.id);
+  const matchContracts = pickMatchContracts(node);
+  let selectedContractId = matchContracts[0]?.id || null;
 
   const renderBriefing = () => {
+    const lang = getLang();
     root.innerHTML = `
       <div class="panel panel-bronze node-panel">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
@@ -97,6 +131,26 @@ export function renderCombatView(root, state, node, actions) {
               <div class="muted" style="font-size:0.7rem;text-transform:uppercase;letter-spacing:0.06em">${t('ruleBannerTitle')}</div>
               <strong class="gold-text">${ruleLoc.name}</strong> — <span style="font-size:0.84rem">${ruleLoc.detail}</span>
             </div>
+          </div>
+        </div>
+
+        <div>
+          <div class="muted" style="font-size:0.74rem;text-transform:uppercase;letter-spacing:0.05em;margin-bottom:6px">${t('patronContractsTitle')}</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+            ${matchContracts.map((c) => {
+              const loc = getContractLoc(c, lang);
+              const isSel = c.id === selectedContractId;
+              return `
+                <div class="panel contract-card" data-cid="${c.id}" style="padding:9px 11px;cursor:pointer;border:1px solid ${isSel ? 'var(--gold)' : 'var(--border-dim)'};background:${isSel ? 'rgba(216,167,74,0.12)' : 'rgba(18,13,10,0.65)'}">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+                    <strong class="gold-text" style="font-size:0.84rem">${loc.icon} ${loc.title}</strong>
+                    ${isSel ? `<span class="badge badge-gold" style="font-size:0.65rem">${t('patronContractSelected')}</span>` : `<span class="muted" style="font-size:0.68rem">${loc.patron}</span>`}
+                  </div>
+                  <div style="font-size:0.77rem;color:var(--parchment);margin:4px 0">${loc.desc}</div>
+                  <div class="green-text" style="font-size:0.74rem;font-weight:600">${t('contractRewardLine', { gold: c.gold, fame: c.fame })}</div>
+                </div>
+              `;
+            }).join('')}
           </div>
         </div>
 
@@ -153,6 +207,14 @@ export function renderCombatView(root, state, node, actions) {
       </div>
     `;
 
+    root.querySelectorAll('.contract-card').forEach((card) => {
+      card.addEventListener('click', () => {
+        audio.playClick();
+        selectedContractId = card.dataset.cid;
+        renderBriefing();
+      });
+    });
+
     root.querySelectorAll('.deploy-chk').forEach((chk) => {
       chk.addEventListener('change', () => {
         deployedIds = [...root.querySelectorAll('.deploy-chk:checked')].map((el) => el.value);
@@ -163,14 +225,15 @@ export function renderCombatView(root, state, node, actions) {
     root.querySelector('#btn-enter-sand')?.addEventListener('click', () => {
       const selectedTeam = aliveRoster.filter((g) => deployedIds.includes(g.id));
       if (!selectedTeam.length) return;
-      startLiveBattle(root, state, node, selectedTeam, encounter, actions);
+      const chosenContract = matchContracts.find((c) => c.id === selectedContractId) || null;
+      startLiveBattle(root, state, node, selectedTeam, encounter, actions, chosenContract);
     });
   };
 
   renderBriefing();
 }
 
-function startLiveBattle(root, state, node, playerTeam, encounter, actions) {
+function startLiveBattle(root, state, node, playerTeam, encounter, actions, contract = null) {
   const sim = new CombatSimulation({
     playerTeam,
     enemyTeam: encounter.team,
@@ -178,8 +241,10 @@ function startLiveBattle(root, state, node, playerTeam, encounter, actions) {
     ruleId: node.ruleId,
     isBoss: encounter.isBoss,
     isFinalBoss: encounter.isFinalBoss,
+    contract,
   });
   activeSim = sim;
+  audio.startCombatAmbience(encounter.isBoss);
   const ruleLoc = getRuleLoc(sim.ruleId, getLang());
 
   let selectedIds = [playerTeam[0].id];
@@ -189,6 +254,7 @@ function startLiveBattle(root, state, node, playerTeam, encounter, actions) {
   let pendingTargetCommand = null;
   let hoverUnitId = null;
   let hoverChainId = null;
+  let hoverDropId = null;
   let aftermathShown = false;
 
   root.innerHTML = `
@@ -198,6 +264,7 @@ function startLiveBattle(root, state, node, playerTeam, encounter, actions) {
           <strong class="roman-title" style="font-size:0.95rem">${encounter.school.name}</strong>
           <span class="badge" id="combat-alive-badge">${playerTeam.length} vs ${encounter.team.length}</span>
           <span class="badge badge-gold" data-tip="rule_${ruleLoc.id}">${ruleLoc.icon} ${ruleLoc.name}</span>
+          <span class="badge" id="combat-contract-badge" style="${contract ? '' : 'display:none'}"></span>
         </div>
 
         <div class="favor-meter" data-tip="tip_favor">
@@ -248,6 +315,7 @@ function startLiveBattle(root, state, node, playerTeam, encounter, actions) {
   const favorFillEl = root.querySelector('#favor-fill');
   const favorValEl = root.querySelector('#favor-val');
   const aliveBadgeEl = root.querySelector('#combat-alive-badge');
+  const contractBadgeEl = root.querySelector('#combat-contract-badge');
   const shoutCdEl = root.querySelector('#shout-cd-label');
   const targetHintEl = root.querySelector('#target-mode-hint');
 
@@ -302,13 +370,26 @@ function startLiveBattle(root, state, node, playerTeam, encounter, actions) {
       : t('voiceReady');
     const hasIntactChain = sim.ruleId === 'chained_pairs'
       && activeSel.some((id) => sim.getUnitIntactChains(id).length > 0);
+    const hasLandedDrop = sim.crowdDrops?.some((d) => !d.collected && d.flight >= 1);
     targetHintEl.textContent = pendingTargetCommand === 'focus'
       ? t('clickEnemyHint')
       : pendingTargetCommand === 'protect'
         ? t('clickAllyHint')
         : hasIntactChain
           ? t('clickChainHint')
-          : '';
+          : hasLandedDrop
+            ? t('clickDropHint')
+            : '';
+
+    if (contractBadgeEl && sim.contract) {
+      const cLoc = getContractLoc(sim.contract, getLang());
+      const st = getContractLiveStatus(sim.contract, sim);
+      const col = st.state === 'done' ? '#7ee29a' : st.state === 'failed' ? '#ff6e66' : '#f2c96d';
+      contractBadgeEl.style.borderColor = col;
+      contractBadgeEl.style.color = col;
+      contractBadgeEl.title = cLoc.desc;
+      contractBadgeEl.textContent = `${cLoc.icon} ${cLoc.short} (${st.progressText})`;
+    }
 
     const btnAll = root.querySelector('#btn-select-all');
     if (btnAll) btnAll.className = `btn btn-sm ${allSelected ? 'btn-gold' : ''}`;
@@ -476,18 +557,31 @@ function startLiveBattle(root, state, node, playerTeam, encounter, actions) {
     const hit = sim.units.find((u) => u.state === 'alive' && Math.hypot(u.x - pt.x, u.y - pt.y) < 26);
     hoverUnitId = hit ? hit.id : null;
     if (!hoverUnitId) {
-      const hitChain = findChainAtPoint(pt);
-      hoverChainId = hitChain ? hitChain.id : null;
+      const hitDrop = sim.crowdDrops?.find((d) => !d.collected && d.flight >= 1 && Math.hypot(d.x - pt.x, d.y - pt.y) < 26);
+      hoverDropId = hitDrop ? hitDrop.id : null;
+      if (!hoverDropId) {
+        const hitChain = findChainAtPoint(pt);
+        hoverChainId = hitChain ? hitChain.id : null;
+      } else {
+        hoverChainId = null;
+      }
     } else {
+      hoverDropId = null;
       hoverChainId = null;
     }
-    canvas.style.cursor = (hoverUnitId || hoverChainId) ? 'pointer' : 'default';
+    canvas.style.cursor = (hoverUnitId || hoverDropId || hoverChainId) ? 'pointer' : 'default';
   });
 
   canvas.addEventListener('click', (ev) => {
     const pt = getArenaCoords(ev);
     const hit = sim.units.find((u) => u.state === 'alive' && Math.hypot(u.x - pt.x, u.y - pt.y) < 30);
     if (!hit) {
+      const hitDrop = sim.crowdDrops?.find((d) => !d.collected && d.flight >= 1 && Math.hypot(d.x - pt.x, d.y - pt.y) < 30);
+      if (hitDrop) {
+        sim.orderGrabDrop(getActiveSelection(), hitDrop.id);
+        updateHudDom();
+        return;
+      }
       const hitChain = findChainAtPoint(pt);
       if (hitChain) {
         sim.orderBreakChain(getActiveSelection(), hitChain.id);
@@ -560,10 +654,12 @@ function startLiveBattle(root, state, node, playerTeam, encounter, actions) {
     lastTs = ts;
 
     sim.step(dt);
+    audio.updateCombatIntensity(sim.crowdFavor, sim.speed === 0 || sim.finished);
     renderArena(canvas, sim, {
       selectedUnitIds: getActiveSelection(),
       hoverUnitId,
       hoverChainId,
+      hoverDropId,
       targetEnemyId,
       targetMode: pendingTargetCommand,
     });
@@ -586,6 +682,7 @@ function startLiveBattle(root, state, node, playerTeam, encounter, actions) {
 }
 
 function handleBattleEnd(sim, state, node, actions) {
+  audio.stopCombatAmbience();
   if (sim.outcome === 'victory' && sim.polliceVersoTarget && !sim.polliceResolved) {
     const enemy = sim.polliceVersoTarget.source;
     const living = state.gladiators.filter((g) => g.alive);
@@ -622,7 +719,7 @@ function handleBattleEnd(sim, state, node, actions) {
         sim.polliceResolved = true;
         audio.playCrowdReaction(1.0);
         actions.closeModal();
-        showAftermathModal(sim, state, node, actions, t('polliceKillNote'));
+        showAftermathModal(sim, state, node, actions, t('polliceKillNote'), 'kill');
       });
       modalEl.querySelector('#pv-spare')?.addEventListener('click', () => {
         state.resources.fame += 10;
@@ -630,15 +727,15 @@ function handleBattleEnd(sim, state, node, actions) {
         sim.polliceResolved = true;
         audio.playCrowdReaction(0.7);
         actions.closeModal();
-        showAftermathModal(sim, state, node, actions, t('polliceSpareNote'));
+        showAftermathModal(sim, state, node, actions, t('polliceSpareNote'), 'spare');
       });
     }, false);
     return;
   }
-  showAftermathModal(sim, state, node, actions, '');
+  showAftermathModal(sim, state, node, actions, '', null);
 }
 
-function showAftermathModal(sim, state, node, actions, polliceNote) {
+function showAftermathModal(sim, state, node, actions, polliceNote, polliceDecision = null) {
   const reports = sim.resolveCampaignAftermath(state);
   const won = sim.outcome === 'victory';
   const tier = Math.max(1, node.tier || 1);
@@ -646,11 +743,18 @@ function showAftermathModal(sim, state, node, actions, polliceNote) {
   let goldEarned = 0;
   let fameEarned = 0;
   let lootItem = null;
+  const contractLoc = sim.contract ? getContractLoc(sim.contract, getLang()) : null;
+  const contractDone = won && sim.contract ? evaluateContract(sim.contract, sim, polliceDecision) : false;
 
   if (won) {
     goldEarned = (node.type === 'boss' ? 300 : node.type === 'elite' ? 140 : 75) + tier * 16 + sim.stats.bonusGold;
     if (sim.ruleId === 'emperor_games') goldEarned = Math.round(goldEarned * 1.35);
     fameEarned = (node.type === 'boss' ? 50 : node.type === 'elite' ? 18 : 10) + Math.floor(sim.crowdFavor / 15);
+    if (contractDone) {
+      goldEarned += sim.contract.gold;
+      fameEarned += sim.contract.fame;
+      audio.playContractComplete();
+    }
     state.resources.gold += goldEarned;
     state.resources.fame += fameEarned;
     state.resources.food += 3;
@@ -678,6 +782,13 @@ function showAftermathModal(sim, state, node, actions, polliceNote) {
   actions.showModal(`
     <h2>${won ? t('victoryTitle') : t('defeatTitle')}</h2>
     ${polliceNote ? `<p class="gold-text" style="font-size:0.86rem">${polliceNote}</p>` : ''}
+    ${contractLoc ? `
+      <div class="log-entry ${contractDone ? 'obey' : 'defy'}" style="font-size:0.82rem">
+        ${contractDone
+          ? t('contractCompletedBanner', { title: contractLoc.title, gold: sim.contract.gold, fame: sim.contract.fame })
+          : t('contractFailedBanner', { title: contractLoc.title })}
+      </div>
+    ` : ''}
     ${won ? `
       <div style="display:flex;gap:10px;flex-wrap:wrap">
         <span class="badge badge-gold">+${goldEarned} ${t('denarii')}</span>

@@ -186,6 +186,121 @@ export function createGladiator(opts = {}) {
   return g;
 }
 
+export function createBeast(beastType = 'arena_lion', tier = 1) {
+  gladSeq += 1;
+  const isLion = beastType === 'arena_lion';
+  const tBoost = Math.floor(Math.max(0, tier - 1) * 0.85);
+  const lionNames = ['Leo Africanus', 'Rex Arenae', 'Sanguis Leo'];
+  const houndNames = ['Cerberus', 'Lupus', 'Mordax', 'Canis Ferox'];
+  const pool = isLion ? lionNames : houndNames;
+  const name = pool[Math.floor(Math.random() * pool.length)];
+
+  const weapon = isLion
+    ? {
+      id: `wpn_lion_${gladSeq}`,
+      slot: 'weapon',
+      archetype: 'lion_claws',
+      classLabel: 'Arena Lion',
+      name: 'Razor Claws',
+      rarity: 'tempered',
+      damage: 14 + Math.floor(tier * 0.7),
+      speed: 1.15,
+      range: 48,
+      blockBonus: 0,
+      critBonus: 14,
+      staminaCost: 9,
+      special: 'pounce_bleed',
+    }
+    : {
+      id: `wpn_hound_${gladSeq}`,
+      slot: 'weapon',
+      archetype: 'hound_fangs',
+      classLabel: 'War Hound',
+      name: 'Iron Fangs',
+      rarity: 'common',
+      damage: 9 + Math.floor(tier * 0.5),
+      speed: 1.56,
+      range: 38,
+      blockBonus: 0,
+      critBonus: 15,
+      staminaCost: 7,
+      special: 'pack_bleed',
+    };
+
+  const armor = isLion
+    ? {
+      id: `arm_lion_${gladSeq}`,
+      slot: 'armor',
+      armorClass: 'light',
+      name: 'Thick Hide',
+      rarity: 'common',
+      defense: 4 + Math.floor(tier * 0.4),
+      hpBonus: 18 + tier * 5,
+      speedMod: 1.12,
+      staminaMod: 1.2,
+      helmetStyle: 'galerus',
+    }
+    : {
+      id: `arm_hound_${gladSeq}`,
+      slot: 'armor',
+      armorClass: 'light',
+      name: 'Spiked Collar',
+      rarity: 'common',
+      defense: 2 + Math.floor(tier * 0.2),
+      hpBonus: 4 + tier * 2,
+      speedMod: 1.24,
+      staminaMod: 1.25,
+      helmetStyle: 'galerus',
+    };
+
+  const attrs = isLion
+    ? { str: 10 + tBoost, agi: 11 + tBoost, end: 8 + tBoost, def: 5, int: 6, dis: 10, agg: 15, exp: tier * 2 }
+    : { str: 8 + tBoost, agi: 13 + tBoost, end: 5 + Math.floor(tBoost * 0.7), def: 3, int: 5, dis: 9, agg: 14, exp: tier };
+
+  const traits = isLion ? ['aggressive', 'bloodthirsty'] : ['aggressive', 'brave'];
+  const g = {
+    id: `beast_${Date.now().toString(36)}_${gladSeq}`,
+    name,
+    epithet: isLion ? 'Bestia' : 'Venator',
+    origin: isLion ? 'Numidia' : 'Epirus',
+    alive: true,
+    isBoss: false,
+    isFinalBoss: false,
+    isBeast: true,
+    beastType,
+    visual: {
+      skin: isLion ? '#c88c38' : '#5e4332',
+      tunic: isLion ? '#7a3c14' : '#3d281d',
+      beard: false,
+    },
+    attrs,
+    traits,
+    weapon,
+    armor,
+    hp: 100,
+    maxHp: 100,
+    stamina: 80,
+    maxStamina: 80,
+    morale: 88,
+    loyalty: 80,
+    fatigue: 0,
+    injuries: [],
+    scars: [],
+    traumas: [],
+    relationships: {},
+    kills: 0,
+    battles: 0,
+    chronicle: [],
+  };
+  const d = computeDerivedStats(g);
+  g.maxHp = d.maxHp;
+  g.hp = d.maxHp;
+  g.maxStamina = d.maxStamina;
+  g.stamina = d.maxStamina;
+  g.style = d.style;
+  return g;
+}
+
 export function initRelationships(gladiators) {
   for (let i = 0; i < gladiators.length; i++) {
     for (let j = i + 1; j < gladiators.length; j++) {
