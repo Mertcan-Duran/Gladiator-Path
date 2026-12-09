@@ -4,10 +4,10 @@
  *     articulated gladiators, weapon swings, shields, nets, overhead HUD & speech bubbles)
  *  2) Ludus Courtyard live backdrop (portico, sand pit, palus training posts, braziers, squad)
  */
-import { ARENA_W, ARENA_H, ARENA_CX, ARENA_CY, ARENA_RX, ARENA_RY } from './combatSim.js';
+import { ARENA_W, ARENA_H, ARENA_CX, ARENA_CY, ARENA_RX, ARENA_RY, FAST_ROLL_CONFIG } from './combatSim.js';
 import { getCommandLabel } from './obedience.js';
 import { getLang } from '../data/i18n.js';
-import { getBackdrop, getGladiatorSprite, getGladiatorWalkSheet, getGladiatorAttackSheet, getGladiatorDefendSprite } from './assets.js';
+import { getBackdrop, getGladiatorSprite, getGladiatorWalkSheet, getGladiatorAttackSheet, getGladiatorDefendSprite, getGladiatorRollSprite } from './assets.js';
 
 let cachedBackdrop = null;
 
@@ -213,21 +213,41 @@ export function renderArena(canvas, sim, { selectedUnitIds = [], hoverUnitId = n
     ctx.restore();
   }
 
-  // Velites dash/dodge ghost afterimages
+  // Dash & Dodge Roll ghost afterimages
   if (sim.afterimages) {
     for (const ai of sim.afterimages) {
       const p = Math.max(0, ai.timer / Math.max(0.01, ai.maxTimer));
+      const arch = ai.source?.weapon?.archetype || 'gladius';
+      const aiSprite = ai.isRoll
+        ? (getGladiatorRollSprite(arch) || getGladiatorSprite(arch, ai.source?.isBoss))
+        : getGladiatorSprite(arch, ai.source?.isBoss);
+      const dir = Math.cos(ai.facing || 0) >= 0 ? 1 : -1;
       ctx.save();
-      ctx.globalAlpha = p * 0.45;
-      ctx.translate(ai.x, ai.y);
-      ctx.fillStyle = ai.color || '#9c78f2';
-      ctx.beginPath();
-      ctx.ellipse(0, 10, 12, 5, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillRect(-7, -18, 14, 20);
-      ctx.beginPath();
-      ctx.arc(0, -25, 6.5, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.globalAlpha = p * 0.36;
+      if (aiSprite) {
+        ctx.filter = 'brightness(1.45) saturate(1.4)';
+        if (ai.isRoll) {
+          ctx.translate(ai.x, ai.y - 12);
+          ctx.rotate(ai.rollAngle || 0);
+          ctx.scale(dir, 1);
+          ctx.drawImage(aiSprite, -28, -28, 56, 56);
+        } else {
+          ctx.translate(ai.x, ai.y + 11);
+          ctx.scale(dir, 1);
+          ctx.drawImage(aiSprite, -34, -64, 68, 68);
+        }
+        ctx.filter = 'none';
+      } else {
+        ctx.translate(ai.x, ai.y);
+        ctx.fillStyle = ai.color || '#9c78f2';
+        ctx.beginPath();
+        ctx.ellipse(0, 10, 12, 5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillRect(-7, -18, 14, 20);
+        ctx.beginPath();
+        ctx.arc(0, -25, 6.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
     }
   }
@@ -628,12 +648,15 @@ export function drawGladiator25D(ctx, u, opts = {}) {
   const y = u.y;
   const scale = g.isBoss ? 1.24 : 1.0;
 
-  // Ground shadow (anchored at ground plane, subtle stride width modulation)
+  // Ground shadow (anchored at ground plane, subtle stride/roll width modulation)
+  const isRolling = u.state === 'alive' && u.animState === 'roll';
   const shadowStride = (u.state === 'alive' && u.animState === 'move')
     ? 1 + Math.cos((u.walkPhase || 0) * 2) * 0.08
     : 1;
+  const shadowRx = isRolling ? 19 * scale : 16 * scale * shadowStride;
+  const shadowRy = isRolling ? 5.5 * scale : 7 * scale;
   ctx.beginPath();
-  ctx.ellipse(x, y + 12 * scale, 16 * scale * shadowStride, 7 * scale, 0, 0, Math.PI * 2);
+  ctx.ellipse(x, y + 12 * scale, shadowRx, shadowRy, 0, 0, Math.PI * 2);
   ctx.fillStyle = 'rgba(0,0,0,0.42)';
   ctx.fill();
 
@@ -741,7 +764,32 @@ function drawStandingBody(ctx, u, g, scale, isSelected, isHovered, isTargeted, t
     || (u.animState !== 'move' && (u.isGuarding || u.shieldRaiseTimer > 0))
   ));
 
-  if (sprite || attackSheet || defendSprite || walkSheet) {
+  if (u.animState === 'roll') {
+    const rollProg = Math.min(1, Math.max(0, 1 - (u.rollTimer || 0) / Math.max(0.01, u.rollMaxTimer || 0.34)));
+    const rollSprite = getGladiatorRollSprite(g.weapon.archetype) || sprite;
+    const hop = Math.sin(rollProg * Math.PI) * 5.5 * scale;
+    const spinDir = u.rollSpinDir || dir;
+    const spinAngle = spinDir * rollProg * Math.PI * 2;
+    ctx.save();
+    ctx.translate(x, y - 14 * scale - hop);
+
+    ctx.save();
+    ctx.strokeStyle = u.rollTrailColor || '#e6cfa3';
+    ctx.globalAlpha = 0.65 * Math.sin(rollProg * Math.PI);
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(0, 0, 21 * scale, spinAngle - spinDir * 2.1, spinAngle - spinDir * 0.35, spinDir < 0);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.rotate(spinAngle);
+    ctx.scale(spinDir >= 0 ? 1 : -1, 1);
+    if (rollSprite) {
+      const rSize = rollSprite === sprite ? 52 * scale : 58 * scale;
+      ctx.drawImage(rollSprite, -rSize / 2, -rSize / 2, rSize, rSize);
+    }
+    ctx.restore();
+  } else if (sprite || attackSheet || defendSprite || walkSheet) {
     const idSeed = (u.id?.charCodeAt(u.id.length - 1) || 0) * 0.7;
     const strikeTilt = (!isAttacking && strikeProgress >= 0) ? dir * Math.sin(strikeProgress * Math.PI) * 0.075 : 0;
     const totalTilt = tilt + strikeTilt;
@@ -1255,6 +1303,7 @@ export function renderLudusCourtyard(canvas, gladiators, selectedId, time = 0) {
     const baseY = pitCy + (idx % 2 === 0 ? -pitRy * 0.12 : pitRy * 0.22);
 
     const injured = g.injuries && g.injuries.length > 0;
+    const rollCfg = g.armor?.armorClass === 'heavy' ? null : (FAST_ROLL_CONFIG[g.weapon?.archetype] || null);
     let gx = baseX;
     const gy = baseY;
     let facing = idx < alive.length / 2 ? 0 : Math.PI;
@@ -1265,6 +1314,10 @@ export function renderLudusCourtyard(canvas, gladiators, selectedId, time = 0) {
     let strikeHand = idx % 2;
     let isGuarding = false;
     let shieldRaiseTimer = 0;
+    let rollTimer = 0;
+    let rollMaxTimer = 0.42;
+    let rollSpinDir = -1;
+    let rollTrailColor = '#e6cfa3';
 
     if (!injured) {
       const cycle = (time + idx * 2.1) % 7.0;
@@ -1294,7 +1347,15 @@ export function renderLudusCourtyard(canvas, gladiators, selectedId, time = 0) {
       } else {
         gx = baseX - patrolDist * 0.5;
         facing = Math.PI;
-        if (cycle >= 6.0 && cycle < 6.65) {
+        if (rollCfg && cycle >= 6.0 && cycle < 6.42) {
+          const p = (cycle - 6.0) / 0.42;
+          gx = baseX - patrolDist * 0.5 - p * 22;
+          animState = 'roll';
+          rollTimer = 0.42 - (cycle - 6.0);
+          rollMaxTimer = 0.42;
+          rollSpinDir = -1;
+          rollTrailColor = rollCfg.trailColor;
+        } else if (!rollCfg && cycle >= 6.0 && cycle < 6.65) {
           animState = 'block';
           isGuarding = true;
           shieldRaiseTimer = 0.2;
@@ -1303,10 +1364,11 @@ export function renderLudusCourtyard(canvas, gladiators, selectedId, time = 0) {
         }
       }
 
-      if (animState === 'move') {
+      if (animState === 'move' || animState === 'roll') {
         const dirSign = facing === 0 ? 1 : -1;
+        const dustPhaseBase = animState === 'roll' ? ((0.42 - rollTimer) * 26) : (walkPhase * 1.6);
         for (let m = 0; m < 2; m++) {
-          const dustPhase = (walkPhase * 1.6 + m * 1.5) % 2.5;
+          const dustPhase = (dustPhaseBase + m * 1.5) % 2.5;
           if (dustPhase < 1.3) {
             const dx = Math.round(gx - dirSign * (8 + dustPhase * 9));
             const dy = Math.round(gy + 11 - dustPhase * 4 + (m ? -1 : 1));
@@ -1341,6 +1403,10 @@ export function renderLudusCourtyard(canvas, gladiators, selectedId, time = 0) {
       flashTimer: 0,
       shieldRaiseTimer,
       isGuarding,
+      rollTimer,
+      rollMaxTimer,
+      rollSpinDir,
+      rollTrailColor,
       rootedTimer: 0,
       order: null,
     };

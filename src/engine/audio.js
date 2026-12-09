@@ -133,6 +133,24 @@ class SoundEngine {
     this._noiseBurst(0.22, 2400, 0.08);
   }
 
+  playDodgeRoll() {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(280, now);
+    osc.frequency.exponentialRampToValueAtTime(130, now + 0.09);
+    osc.frequency.exponentialRampToValueAtTime(210, now + 0.18);
+    gain.gain.setValueAtTime(0.07, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.185);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.19);
+    this._noiseBurst(0.16, 1300, 0.065);
+  }
+
   playShout(obeyed = true) {
     const ctx = this.ensureCtx();
     if (!ctx) return;

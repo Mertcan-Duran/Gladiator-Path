@@ -36,7 +36,7 @@ export const WEAPON_ARCHETYPES = {
     critBonus: 14,
     staminaCost: 9,
     special: 'bleed',
-    specialDesc: 'Twin curved blades; every strike chains an offhand Double-Flurry slash and stacks Bleeding up to 3×.',
+    specialDesc: 'Twin curved blades; offhand Double-Flurry slash, 3× Bleeding, and Evasive Dodge Roll in Light/Medium armor.',
     cost: 58,
   },
   spear: {
@@ -64,7 +64,7 @@ export const WEAPON_ARCHETYPES = {
     critBonus: 11,
     staminaCost: 11,
     special: 'net_cast',
-    specialDesc: 'Kiting skirmisher; casts a weighted net (roots & disables blocking), steps back to keep range, and Hook-Skewers netted foes through armor.',
+    specialDesc: 'Kiting skirmisher; throws a weighted Net, steps back with Evasive Back-Roll (Light/Medium armor), and Hook-Skewers netted foes.',
     cost: 62,
   },
   heavy_axe: {
@@ -92,7 +92,7 @@ export const WEAPON_ARCHETYPES = {
     critBonus: 22,
     staminaCost: 7,
     special: 'backstab',
-    specialDesc: 'Point-blank assassin daggers; Flank Dash behind foes, positional Backstab stagger, and innate Agile Sidestep Dodge.',
+    specialDesc: 'Point-blank assassin daggers; Flank Dash behind foes, Backstab stagger, and high-chance Agile Dodge Roll with i-frames.',
     cost: 44,
   },
 };

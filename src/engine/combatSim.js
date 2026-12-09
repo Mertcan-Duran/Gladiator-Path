@@ -18,6 +18,42 @@ export const ARENA_CY = 295;
 export const ARENA_RX = 412;
 export const ARENA_RY = 198;
 
+export const FAST_ROLL_CONFIG = {
+  daggers: {
+    baseChance: 0.26,
+    defendBonus: 0.10,
+    maxChance: 0.44,
+    cooldown: 2.2,
+    staminaCost: 8,
+    duration: 0.34,
+    speed: 195,
+    style: 'flank',
+    trailColor: '#c7a6ff',
+  },
+  dual_sicae: {
+    baseChance: 0.18,
+    defendBonus: 0.09,
+    maxChance: 0.35,
+    cooldown: 2.8,
+    staminaCost: 10,
+    duration: 0.35,
+    speed: 180,
+    style: 'flank',
+    trailColor: '#ffd285',
+  },
+  trident_net: {
+    baseChance: 0.16,
+    defendBonus: 0.10,
+    maxChance: 0.33,
+    cooldown: 3.0,
+    staminaCost: 10,
+    duration: 0.36,
+    speed: 175,
+    style: 'kite',
+    trailColor: '#8ce6ff',
+  },
+};
+
 export class CombatSimulation {
   constructor({ playerTeam, enemyTeam, school, ruleId = 'emperor_games', isBoss = false, isFinalBoss = false }) {
     this.school = school;
@@ -150,6 +186,16 @@ export class CombatSimulation {
       lastStandTriggered: false,
       stepDistAccum: 0,
       stepSide: 0,
+      rollTimer: 0,
+      rollMaxTimer: 0.34,
+      rollCooldown: 0,
+      rollDirX: 0,
+      rollDirY: 0,
+      rollSpeed: 0,
+      rollSpinDir: 1,
+      rollTrailColor: '#e6cfa3',
+      rollDustAccum: 0,
+      rollAfterimageAccum: 0,
       damageDealt: 0,
       killsThisMatch: 0,
     };
@@ -400,12 +446,76 @@ export class CombatSimulation {
     return { x, y };
   }
 
+  _getRollConfig(u) {
+    if (!u || u.source.isBoss || u.source.armor?.armorClass === 'heavy') return null;
+    return FAST_ROLL_CONFIG[u.source.weapon?.archetype] || null;
+  }
+
+  _canDodgeRoll(u, forceImpale = false) {
+    const cfg = this._getRollConfig(u);
+    if (!cfg || forceImpale) return false;
+    return (
+      u.state === 'alive'
+      && u.rollTimer <= 0
+      && u.rollCooldown <= 0
+      && u.rootedTimer <= 0
+      && u.staggerTimer <= 0
+      && u.stamina >= cfg.staminaCost
+    );
+  }
+
+  _startDodgeRoll(u, rollAngle, cfg, announce = true) {
+    const dur = cfg.duration;
+    const cdBonus = u.source.armor?.armorClass === 'light' ? 0.4 : 0;
+    u.rollTimer = dur;
+    u.rollMaxTimer = dur;
+    u.rollCooldown = Math.max(1.4, cfg.cooldown - cdBonus);
+    u.stamina = Math.max(0, u.stamina - cfg.staminaCost);
+    u.rollDirX = Math.cos(rollAngle);
+    u.rollDirY = Math.sin(rollAngle);
+    u.rollSpeed = cfg.speed;
+    u.rollSpinDir = u.rollDirX >= 0 ? 1 : -1;
+    u.rollTrailColor = cfg.trailColor || '#e6cfa3';
+    u.rollDustAccum = 0;
+    u.rollAfterimageAccum = 0;
+    u.animState = 'roll';
+    u.animTimer = dur;
+    u.animMaxTimer = dur;
+    u.facing = rollAngle;
+    this._spawnFootstepDust(u, u.rollDirX, u.rollDirY, 0, 0);
+    this.afterimages.push({
+      x: u.x,
+      y: u.y,
+      facing: u.facing,
+      source: u.source,
+      team: u.team,
+      isRoll: true,
+      rollAngle: 0,
+      color: u.rollTrailColor,
+      timer: 0.26,
+      maxTimer: 0.26,
+    });
+    audio.playDodgeRoll();
+    if (announce) {
+      this.floatingNumbers.push({
+        x: u.x,
+        y: u.y - 40,
+        text: t('floatRoll'),
+        color: u.rollTrailColor,
+        vy: -32,
+        timer: 0.85,
+        maxTimer: 0.85,
+      });
+    }
+  }
+
   _stepUnit(u, dt) {
     // Timers
     if (u.attackCooldown > 0) u.attackCooldown -= dt;
     if (u.netCooldown > 0) u.netCooldown -= dt;
     if (u.dashCooldown > 0) u.dashCooldown -= dt;
     if (u.braceCooldown > 0) u.braceCooldown -= dt;
+    if (u.rollCooldown > 0) u.rollCooldown -= dt;
     if (u.shieldSlamTimer > 0) u.shieldSlamTimer -= dt;
     if (u.netCastTimer > 0) u.netCastTimer -= dt;
     if (u.flashTimer > 0) u.flashTimer -= dt;
@@ -472,6 +582,50 @@ export class CombatSimulation {
     if (u.staggerTimer > 0) {
       u.vx *= 0.8;
       u.vy *= 0.8;
+      return;
+    }
+
+    if (u.rollTimer > 0) {
+      u.rollTimer = Math.max(0, u.rollTimer - dt);
+      const prog = 1 - u.rollTimer / Math.max(0.01, u.rollMaxTimer || 0.34);
+      const speedMult = Math.sin((1 - prog * 0.72) * Math.PI * 0.5) * 1.35;
+      u.vx = u.rollDirX * u.rollSpeed * speedMult;
+      u.vy = u.rollDirY * u.rollSpeed * speedMult;
+      const nextPos = this._clampInsideArena(u.x + u.vx * dt, u.y + u.vy * dt);
+      u.x = nextPos.x;
+      u.y = nextPos.y;
+      u.animState = 'roll';
+
+      u.rollDustAccum += dt;
+      if (u.rollDustAccum >= 0.065) {
+        u.rollDustAccum = 0;
+        this._spawnFootstepDust(u, u.rollDirX, u.rollDirY, 0, 0);
+      }
+      u.rollAfterimageAccum += dt;
+      if (u.rollAfterimageAccum >= 0.085) {
+        u.rollAfterimageAccum = 0;
+        this.afterimages.push({
+          x: u.x,
+          y: u.y,
+          facing: u.facing,
+          source: u.source,
+          team: u.team,
+          isRoll: true,
+          rollAngle: u.rollSpinDir * prog * Math.PI * 2,
+          color: u.rollTrailColor || '#e6cfa3',
+          timer: 0.26,
+          maxTimer: 0.26,
+        });
+      }
+      if (u.rollTimer <= 0) {
+        u.vx = 0;
+        u.vy = 0;
+        u.animState = 'idle';
+        this._spawnFootstepDust(u, u.rollDirX, u.rollDirY, 0, 0);
+        const foesNow = this.getLiving(u.team === 'player' ? 'enemy' : 'player');
+        const nearest = foesNow.sort((a, b) => Math.hypot(a.x - u.x, a.y - u.y) - Math.hypot(b.x - u.x, b.y - u.y))[0];
+        if (nearest) u.facing = Math.atan2(nearest.y - u.y, nearest.x - u.x);
+      }
       return;
     }
 
@@ -594,6 +748,11 @@ export class CombatSimulation {
         if (u.shieldRaiseTimer <= 0) u.shieldRaiseTimer = 0.35;
         wantsAttack = nearestDist <= u.source.weapon.range + 8 && u.attackCooldown <= 0;
       } else {
+        if (nearestDist < 58 && this._canDodgeRoll(u, false)) {
+          const escapeAng = Math.atan2(u.y - nearestFoe.y, u.x - nearestFoe.x) + (Math.random() - 0.5) * 0.5;
+          this._startDodgeRoll(u, escapeAng, this._getRollConfig(u), true);
+          return;
+        }
         const hasSprint = u.stamina > 25 && u.retreatTime < 3.8;
         moveSpeed *= hasSprint ? 1.02 : 0.76;
         const dx = u.x - nearestFoe.x;
@@ -906,6 +1065,10 @@ export class CombatSimulation {
 
   _resolveHit(attacker, defender, cmd, { slashObj = null, isOffhand = false, dmgMult = 1.0, forceImpale = false } = {}) {
     if (defender.state !== 'alive') return;
+    if (defender.rollTimer > 0 && !forceImpale) {
+      this.floatingNumbers.push({ x: defender.x, y: defender.y - 38, text: t('floatDodge'), color: defender.rollTrailColor || '#c7a6ff', vy: -28, timer: 0.7, maxTimer: 0.7 });
+      return;
+    }
     const w = attacker.source.weapon;
     const hitX = (attacker.x + defender.x) * 0.52;
     const hitY = (attacker.y + defender.y) * 0.5 - 12;
@@ -913,26 +1076,31 @@ export class CombatSimulation {
     const defCmd = defender.order?.command || 'attack';
     const dist = Math.hypot(defender.x - attacker.x, defender.y - attacker.y) || 1;
 
-    // Velites innate Agile Sidestep Dodge
-    if (defender.source.weapon.archetype === 'daggers' && !forceImpale && defender.rootedTimer <= 0 && defender.staggerTimer <= 0) {
-      const dodgeChance = defCmd === 'defend' ? 0.30 : 0.22;
-      if (Math.random() < dodgeChance) {
-        const perpAng = attacker.facing + (Math.random() < 0.5 ? Math.PI / 2 : -Math.PI / 2);
-        this.afterimages.push({
-          x: defender.x,
-          y: defender.y,
-          facing: defender.facing,
-          source: defender.source,
-          team: defender.team,
-          color: '#6ce2f0',
-          timer: 0.32,
-          maxTimer: 0.32,
-        });
-        const sidestepped = this._clampInsideArena(defender.x + Math.cos(perpAng) * 18, defender.y + Math.sin(perpAng) * 18);
-        defender.x = sidestepped.x;
-        defender.y = sidestepped.y;
-        audio.playNetCast();
-        this.floatingNumbers.push({ x: defender.x, y: defender.y - 38, text: t('floatDodge'), color: '#c7a6ff', vy: -30, timer: 0.85, maxTimer: 0.85 });
+    // Fast-class reactive Dodge Roll (Velites, Dimachaerus, Retiarius in Light/Medium armor)
+    if (this._canDodgeRoll(defender, forceImpale)) {
+      const cfg = this._getRollConfig(defender);
+      const agiBoost = Math.max(0, (defender.source.attrs?.agi || 10) - 10) * 0.008;
+      const armorBoost = defender.source.armor?.armorClass === 'light' ? 0.06 : 0;
+      const cmdBoost = (defCmd === 'defend' || defCmd === 'retreat') ? cfg.defendBonus : 0;
+      const rollChance = Math.min(cfg.maxChance, cfg.baseChance + cmdBoost + armorBoost + agiBoost);
+      if (Math.random() < rollChance) {
+        let rollAng;
+        if (cfg.style === 'kite') {
+          rollAng = Math.atan2(defender.y - attacker.y, defender.x - attacker.x) + (Math.random() < 0.5 ? 0.45 : -0.45);
+        } else {
+          const sign = Math.random() < 0.5 ? 1 : -1;
+          rollAng = attacker.facing + sign * 1.25;
+          const probe = {
+            x: defender.x + Math.cos(rollAng) * cfg.speed * cfg.duration * 0.75,
+            y: defender.y + Math.sin(rollAng) * cfg.speed * cfg.duration * 0.75,
+          };
+          const probeDist = Math.hypot((probe.x - ARENA_CX) / (ARENA_RX - 24), (probe.y - ARENA_CY) / (ARENA_RY - 22));
+          if (probeDist > 0.96) rollAng = attacker.facing - sign * 1.25;
+        }
+        this._startDodgeRoll(defender, rollAng, cfg, true);
+        if (cfg.style === 'flank') {
+          defender.attackCooldown = Math.min(defender.attackCooldown, 0.16);
+        }
         return;
       }
     }

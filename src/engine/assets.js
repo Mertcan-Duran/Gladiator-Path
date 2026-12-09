@@ -51,6 +51,12 @@ const DEFEND_SPRITE_PATHS = {
   boss: 'assets/sprites/boss_spiculus_defend.png',
 };
 
+const ROLL_SPRITE_PATHS = {
+  daggers: 'assets/sprites/daggers_roll.png',
+  dual_sicae: 'assets/sprites/dual_sicae_roll.png',
+  trident_net: 'assets/sprites/trident_net_roll.png',
+};
+
 const ICON_PATHS = {
   wpn_gladius: 'assets/icons/wpn_gladius.png',
   wpn_dual_sicae: 'assets/icons/wpn_dual_sicae.png',
@@ -84,6 +90,7 @@ export function loadGameAssets() {
   Object.values(WALK_SPRITE_PATHS).forEach(preloadImage);
   Object.values(ATTACK_SPRITE_PATHS).forEach(preloadImage);
   Object.values(DEFEND_SPRITE_PATHS).forEach(preloadImage);
+  Object.values(ROLL_SPRITE_PATHS).forEach(preloadImage);
   Object.values(ICON_PATHS).forEach(preloadImage);
 }
 
@@ -141,6 +148,13 @@ export function getGladiatorDefendSprite(archetype, isBoss = false) {
   const path = isBoss
     ? DEFEND_SPRITE_PATHS.boss
     : (DEFEND_SPRITE_PATHS[archetype] || DEFEND_SPRITE_PATHS.gladius);
+  const img = preloadImage(path);
+  return (img && img.complete && img.naturalWidth > 0) ? img : null;
+}
+
+export function getGladiatorRollSprite(archetype) {
+  const path = ROLL_SPRITE_PATHS[archetype];
+  if (!path) return null;
   const img = preloadImage(path);
   return (img && img.complete && img.naturalWidth > 0) ? img : null;
 }

@@ -210,6 +210,7 @@ const STRINGS = {
     floatImpaled: 'IMPALED!',
     floatBackstab: 'BACKSTAB!',
     floatDodge: 'DODGE!',
+    floatRoll: 'ROLL!',
     floatSkewer: 'SKEWERED!',
     floatFlurry: 'FLURRY!',
     polliceTitle: 'Pollice Verso — The Crowd’s Judgment',
@@ -541,6 +542,7 @@ const STRINGS = {
     floatImpaled: 'DURDURULDU!',
     floatBackstab: 'ARKADAN!',
     floatDodge: 'SIYRILDI!',
+    floatRoll: 'TAKLA!',
     floatSkewer: 'DELİP GEÇTİ!',
     floatFlurry: 'ÇİFTE DARBE!',
     polliceTitle: 'Pollice Verso — Halkın Hükmü',
@@ -915,19 +917,19 @@ const RARITY_LABELS = {
 const WEAPON_NAMES = {
   en: {
     gladius: { name: 'Gladius', desc: 'Tower shield frontliner (52px); Shield Slam knockback on block & Shield Wall aura.' },
-    dual_sicae: { name: 'Sica', desc: 'Twin curved blades (46px); chains an offhand Double-Flurry and stacks Bleeding up to 3×.' },
+    dual_sicae: { name: 'Sica', desc: 'Twin curved blades (46px); offhand Double-Flurry, 3× Bleeding, and Evasive Dodge Roll (Light/Medium armor).' },
     spear: { name: 'Hasta', desc: 'Longest polearm (96px); keeps distance, pushes foes back, and Brace-Impales chargers.' },
-    trident_net: { name: 'Trident', desc: 'Kiting skirmisher (84px); throws a blocking-nullifying Net and Skewers netted foes through armor.' },
+    trident_net: { name: 'Trident', desc: 'Kiting skirmisher (84px); throws a blocking-nullifying Net, Skewers netted foes, and Evasive Back-Roll (Light/Medium).' },
     heavy_axe: { name: 'Dolabra', desc: 'Two-handed war axe (64px); 130° AoE Cleave hits multiple foes and Shatters shields.' },
-    daggers: { name: 'Pugio', desc: 'Close assassin blades (34px); Flank Dash behind foes, positional Backstab, and Sidestep Dodge.' },
+    daggers: { name: 'Pugio', desc: 'Close assassin blades (34px); Flank Dash, Backstab stagger, and high-chance Agile Dodge Roll.' },
   },
   tr: {
     gladius: { name: 'Gladius', desc: 'Kule kalkanlı ön saf silahı (52px); blokta Kalkan Çarpması ve Kalkan Duvarı aurası verir.' },
-    dual_sicae: { name: 'Sica', desc: 'Çift eğri bıçak (46px); her saldırıda ikinci el Çifte Darbe vurur ve 3 kata kadar Kanama biriktirir.' },
+    dual_sicae: { name: 'Sica', desc: 'Çift eğri bıçak (46px); ikinci el Çifte Darbe vurur, Kanama biriktirir ve Hafif/Orta zırhta Sıyrılma Taklası atar.' },
     spear: { name: 'Hasta Mızrağı', desc: 'En uzun menzil (96px); mesafe korur, rakipleri geri iter ve yaklaşanı mızrakla durdurur.' },
-    trident_net: { name: 'Zıpkın', desc: 'Mesafe koruyan ağcı (84px); bloku kapatan Ağ atar ve ağlı rakibin zırhını delip geçer.' },
+    trident_net: { name: 'Zıpkın', desc: 'Mesafe koruyan ağcı (84px); Ağ atar, zırh deler ve Hafif/Orta zırhta Geri Takla ile mesafe açar.' },
     heavy_axe: { name: 'Savaş Baltası', desc: 'Çift elli ağır balta (64px); 130° geniş AoE Savurma ile önündekileri biçer ve kalkan parçalar.' },
-    daggers: { name: 'Hançer', desc: 'Yakın suikast bıçakları (34px); arkaya Sızma Atılışı, sırt darbesi sersemletmesi ve doğuştan Sıyrılma.' },
+    daggers: { name: 'Hançer', desc: 'Yakın suikast bıçakları (34px); Sızma Atılışı, sırt darbesi ve yüksek şanslı Akrobatik Takla atar.' },
   },
 };
 
@@ -1248,19 +1250,19 @@ const TOOLTIPS = {
 const CLASS_TOOLTIPS = {
   en: {
     gladius: { title: 'Murmillo (Gladius · 52px)', body: 'Tower Shield Frontliner: Blocking triggers a knockback Shield Slam (6 DMG + Stagger, 100% when Defending/Holding) and grants a +15% Shield Wall Block aura to nearby allies.' },
-    dual_sicae: { title: 'Dimachaerus (Sica · 46px)', body: 'Twin-Blade Flurry Reaper: Every attack automatically chains an offhand second slash (Double-Flurry) and stacks Bleeding up to 3× on targets.' },
+    dual_sicae: { title: 'Dimachaerus (Sica · 46px)', body: 'Twin-Blade Flurry Reaper: Chains an offhand Double-Flurry slash, stacks Bleeding up to 3×, and triggers an evasive Flanking Dodge Roll (i-frames + quick counter, disabled in Heavy armor).' },
     spear: { title: 'Hoplomachus (Hasta · 96px)', body: 'Longest-Reach Polearm: Steps back to kite brawlers, pushes foes back from sweet-spot range, and automatically Brace-Impales approaching enemies (Stagger + 22px push).' },
-    trident_net: { title: 'Retiarius (Trident · 84px)', body: 'Kiting Net-Caster: Throws a weighted Net that roots for 3.2s and disables blocking completely, keeps distance with backsteps, and Hook-Skewers netted foes ignoring 100% Armor.' },
+    trident_net: { title: 'Retiarius (Trident · 84px)', body: 'Kiting Net-Caster: Throws a weighted Net that roots for 3.2s and disables blocking, keeps range with backsteps, performs an Evasive Back-Roll (Light/Medium armor), and Hook-Skewers netted foes.' },
     heavy_axe: { title: 'Secutor Heavy (Dolabra · 64px)', body: 'AoE Guard-Breaker: Massive 130° Cleave hits all enemies in front, crushes shields (-18% Block), and has 50% Guard Shatter on blocked hits to deal 55% damage through blocks!' },
-    daggers: { title: 'Velites (Pugio · 34px)', body: 'Point-Blank Assassin: Performs a Shadow-Flank Dash behind enemies, gets 22% innate Sidestep Dodge (30% on Defend), and deals +42% Backstab Stagger from behind or on distracted foes.' },
+    daggers: { title: 'Velites (Pugio · 34px)', body: 'Point-Blank Assassin: Performs a Shadow-Flank Dash behind enemies, Agile Dodge Roll with full i-frames (+26% base, up to 44% with Defend/Light armor & AGI), and +42% Backstab Stagger.' },
   },
   tr: {
     gladius: { title: 'Murmillo (Gladius · 52px)', body: 'Kule Kalkanlı Ön Saf: Blok yapınca rakibi 24px savurup sersemleten Kalkan Çarpması vurur (Savun/Pozisyon Tut emrinde %100) ve yakındaki dostlara +%15 Kalkan Duvarı bloku verir.' },
-    dual_sicae: { title: 'Dimachaerus (Sica · 46px)', body: 'Çift Bıçak Biçicisi: Her saldırıda ikinci eliyle peş peşe Çifte Darbe (Flurry) zincirler ve vuruşlarda rakibe 3 kata kadar biriken Kanama yükler.' },
+    dual_sicae: { title: 'Dimachaerus (Sica · 46px)', body: 'Çift Bıçak Biçicisi: Her saldırıda Çifte Darbe (Flurry) zincirler, 3 kata kadar Kanama biriktirir ve Hafif/Orta zırhta yanlara Sıyrılma Taklası atarak (hasarsız i-frame + hızlı karşı darbe) saldırılardan kaçar.' },
     spear: { title: 'Hoplomachus (Hasta · 96px)', body: 'En Uzun Menzilli Mızrakçı: Yaklaşan rakipten geri adım atarak mesafe korur, mızrak ucundan geri iter ve hücum edenleri otomatik Mızrak Kurulumuyla durdurup savurur.' },
-    trident_net: { title: 'Retiarius (Zıpkın · 84px)', body: 'Mesafe Koruyan Ağcı: Fırlattığı Ağ rakibi 3.2sn sabitler ve blok şansını sıfırlar; geri adımlarla mesafe korur ve ağa takılı hedeflere Zırhı tamamen yok sayan Delici Zıpkın saplar.' },
+    trident_net: { title: 'Retiarius (Zıpkın · 84px)', body: 'Mesafe Koruyan Ağcı: Fırlattığı Ağ rakibi 3.2sn sabitler ve blok şansını sıfırlar; Hafif/Orta zırhta Geri Takla ile mesafe açar ve ağa takılı hedeflere zırhı yok sayan Delici Zıpkın saplar.' },
     heavy_axe: { title: 'Secutor Heavy (Savaş Baltası · 64px)', body: 'Alan Hasarcısı & Kalkan Kıran: 130° geniş Savurma ile önündeki tüm düşmanlara vurur ve bloklanan darbelerde %50 şansla kalkanı parçalayıp blok içinden hasar geçirir.' },
-    daggers: { title: 'Velites (Hançer · 34px)', body: 'Yakın Mesafe Suikastçısı: Rakiplerin arkasına Gölge Atılışı yapar, doğuştan %22 Sıyrılma (%30 Savunmada) kazanır ve arkadan veya dikkati dağılmış hedefe +%42 sersemleten sırt darbesi vurur.' },
+    daggers: { title: 'Velites (Hançer · 34px)', body: 'Yakın Mesafe Suikastçısı: Rakiplerin arkasına Gölge Atılışı yapar, Hafif/Orta zırhta tam i-frame korumasılı Akrobatik Takla (%26 taban, Savunma/Hafif zırh ve AGI ile %44\'e kadar) atar ve arkadan +%42 sersemleten sırt darbesi vurur.' },
   },
 };
 
