@@ -262,30 +262,32 @@ export function generateShopStock(tier = 1) {
   const armorKeys = Object.keys(ARMOR_CLASSES);
   const rollRarity = () => {
     const r = Math.random();
-    if (tier >= 5 && r < 0.16) return 'relic';
-    if (tier >= 3 && r < 0.28) return 'epic';
+    if (tier >= 7 && r < 0.16) return 'relic';
+    if (tier >= 4 && r < 0.28) return 'epic';
     if (tier >= 2 && r < 0.45) return 'masterwork';
     if (r < 0.65) return 'tempered';
     return 'common';
   };
 
   // Guarantee meaningful rarity variety even in early stages
-  const guaranteedRarities = tier >= 4
+  const guaranteedRarities = tier >= 7
     ? ['epic', 'masterwork', 'relic', 'tempered']
-    : tier >= 2
-      ? ['masterwork', 'tempered', 'epic', 'common']
-      : ['tempered', 'masterwork', 'common', 'tempered'];
+    : tier >= 4
+      ? ['epic', 'masterwork', 'epic', 'tempered']
+      : tier >= 2
+        ? ['masterwork', 'tempered', 'masterwork', 'common']
+        : ['tempered', 'masterwork', 'common', 'tempered'];
 
   const stock = [];
   for (let i = 0; i < 4; i++) {
     const arch = weaponKeys[Math.floor(Math.random() * weaponKeys.length)];
     const rar = guaranteedRarities[i] || rollRarity();
-    stock.push(createWeapon(arch, rar, tier >= 5 && Math.random() < 0.3 ? 1 : 0));
+    stock.push(createWeapon(arch, rar, tier >= 6 && Math.random() < 0.3 ? 1 : 0));
   }
   for (let i = 0; i < 3; i++) {
     const cls = armorKeys[Math.floor(Math.random() * armorKeys.length)];
-    const rar = i === 0 ? (tier >= 3 ? 'epic' : 'masterwork') : rollRarity();
-    stock.push(createArmor(cls, rar, tier >= 5 && Math.random() < 0.3 ? 1 : 0));
+    const rar = i === 0 ? (tier >= 4 ? 'epic' : 'masterwork') : rollRarity();
+    stock.push(createArmor(cls, rar, tier >= 6 && Math.random() < 0.3 ? 1 : 0));
   }
   return stock;
 }

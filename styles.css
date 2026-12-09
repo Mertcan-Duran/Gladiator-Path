@@ -983,6 +983,28 @@ h1, h2, h3, h4, .roman-title {
   gap: 16px;
 }
 
+.shop-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: rgba(12, 9, 8, 0.45);
+  border: 1px solid rgba(196, 152, 74, 0.22);
+  border-radius: 6px;
+}
+
+.shop-section-title {
+  margin: 0;
+  font-size: 0.92rem;
+  letter-spacing: 0.04em;
+  color: var(--gold);
+  border-bottom: 1px solid rgba(196, 152, 74, 0.22);
+  padding-bottom: 5px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
 .shop-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));

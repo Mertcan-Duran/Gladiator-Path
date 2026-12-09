@@ -302,7 +302,7 @@ function renderTitleScreen() {
           ${saved ? `
             <div style="margin:18px 0 6px">
               <button class="btn btn-gold" id="btn-resume-run" style="padding:11px 26px;font-size:1rem">
-                ${t('resumeBtn', { day: saved.day, stage: saved.map.currentTier, count: saved.gladiators.length })}
+                ${t('resumeBtn', { day: saved.day, stage: saved.map.currentTier, max: (saved.map?.tiers?.length ? saved.map.tiers.length - 1 : 12), count: saved.gladiators.length })}
               </button>
             </div>
           ` : ''}

@@ -18,8 +18,67 @@ export function renderNodeView(root, state, node, actions) {
   return renderRandomEventNode(root, state, node, actions);
 }
 
+function getSlotLabel(slot) {
+  return t(slot === 'weapon' ? 'slotWeapon' : 'slotArmor');
+}
+
+function renderShopCard(item, actionHtml, { showDesc = true, topLeftLabel = null } = {}) {
+  return `
+    <div class="shop-card rarity-${item.rarity}">
+      <div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:3px">
+          <span class="muted" style="font-size:0.7rem">${topLeftLabel || getSlotLabel(item.slot)}</span>
+          ${renderRarityBadge(item.rarity)}
+        </div>
+        <strong style="color:${RARITIES[item.rarity]?.color || '#eee'}">${getItemName(item)}</strong>
+        <div style="font-size:0.76rem;margin-top:4px">${formatItemStats(item)}</div>
+        ${showDesc ? `<div class="muted" style="font-size:0.74rem;margin-top:4px">${getItemDesc(item)}</div>` : ''}
+        ${getItemPerkLines(item).map((l) => `<div class="item-perk-line">${l}</div>`).join('')}
+      </div>
+      ${actionHtml}
+    </div>
+  `;
+}
+
 function renderMarket(root, state, node, actions) {
   if (!node._stock) node._stock = generateShopStock(node.tier);
+  const weaponStock = node._stock.filter((i) => i.slot === 'weapon');
+  const armorStock = node._stock.filter((i) => i.slot === 'armor');
+  const armoryWeapons = state.armory.filter((i) => i.slot === 'weapon');
+  const armoryArmors = state.armory.filter((i) => i.slot === 'armor');
+
+  const renderBuySection = (titleKey, items, emptyKey) => `
+    <div class="shop-section">
+      <h5 class="shop-section-title"><span>${t(titleKey)}</span><span class="muted" style="font-size:0.76rem">${items.length}</span></h5>
+      ${items.length === 0
+        ? `<p class="muted" style="font-size:0.8rem">${t(emptyKey)}</p>`
+        : `<div class="shop-grid">
+            ${items.map((item) => renderShopCard(
+              item,
+              `<button class="btn btn-sm btn-gold buy-item-btn" data-iid="${item.id}" ${state.resources.gold < item.cost ? 'disabled' : ''}>
+                ${t('buyPrice', { cost: item.cost })}
+              </button>`,
+              { showDesc: true }
+            )).join('')}
+          </div>`}
+    </div>
+  `;
+
+  const renderSellSection = (titleKey, items) => items.length === 0 ? '' : `
+    <div class="shop-section">
+      <h5 class="shop-section-title"><span>${t(titleKey)}</span><span class="muted" style="font-size:0.76rem">${items.length}</span></h5>
+      <div class="shop-grid">
+        ${items.map((item) => {
+          const sellVal = Math.max(8, Math.round(item.cost * 0.5));
+          return renderShopCard(
+            item,
+            `<button class="btn btn-sm sell-item-btn" data-iid="${item.id}">${t('sellPrice', { val: sellVal })}</button>`,
+            { showDesc: false }
+          );
+        }).join('')}
+      </div>
+    </div>
+  `;
 
   root.innerHTML = `
     <div class="panel panel-bronze node-panel">
@@ -37,47 +96,17 @@ function renderMarket(root, state, node, actions) {
       </div>
 
       <h4>${t('merchantStock')}</h4>
-      <div class="shop-grid">
-        ${node._stock.length === 0 ? `<p class="muted">${t('soldOut')}</p>` : node._stock.map((item) => `
-          <div class="shop-card rarity-${item.rarity}">
-            <div>
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:3px">
-                <span class="muted" style="font-size:0.7rem">${item.slot.toUpperCase()}</span>
-                ${renderRarityBadge(item.rarity)}
-              </div>
-              <strong style="color:${RARITIES[item.rarity]?.color || '#eee'}">${getItemName(item)}</strong>
-              <div style="font-size:0.76rem;margin-top:4px">${formatItemStats(item)}</div>
-              <div class="muted" style="font-size:0.74rem;margin-top:4px">${getItemDesc(item)}</div>
-              ${getItemPerkLines(item).map((l) => `<div class="item-perk-line">${l}</div>`).join('')}
-            </div>
-            <button class="btn btn-sm btn-gold buy-item-btn" data-iid="${item.id}" ${state.resources.gold < item.cost ? 'disabled' : ''}>
-              ${t('buyPrice', { cost: item.cost })}
-            </button>
-          </div>
-        `).join('')}
-      </div>
+      ${node._stock.length === 0
+        ? `<p class="muted">${t('soldOut')}</p>`
+        : `
+          ${renderBuySection('shopWeaponsTitle', weaponStock, 'noWeaponsLeft')}
+          ${renderBuySection('shopArmorTitle', armorStock, 'noArmorLeft')}
+        `}
 
       ${state.armory.length ? `
         <h4>${t('sellArmoryTitle')}</h4>
-        <div class="shop-grid">
-          ${state.armory.map((item) => {
-            const sellVal = Math.max(8, Math.round(item.cost * 0.5));
-            return `
-              <div class="shop-card rarity-${item.rarity}">
-                <div>
-                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:3px">
-                    <span class="muted" style="font-size:0.7rem">${item.slot.toUpperCase()}</span>
-                    ${renderRarityBadge(item.rarity)}
-                  </div>
-                  <strong style="color:${RARITIES[item.rarity]?.color || '#eee'}">${getItemName(item)}</strong>
-                  <div style="font-size:0.75rem;margin-top:3px">${formatItemStats(item)}</div>
-                  ${getItemPerkLines(item).map((l) => `<div class="item-perk-line">${l}</div>`).join('')}
-                </div>
-                <button class="btn btn-sm sell-item-btn" data-iid="${item.id}">${t('sellPrice', { val: sellVal })}</button>
-              </div>
-            `;
-          }).join('')}
-        </div>
+        ${renderSellSection('shopWeaponsTitle', armoryWeapons)}
+        ${renderSellSection('shopArmorTitle', armoryArmors)}
       ` : ''}
     </div>
   `;
@@ -145,6 +174,30 @@ function renderBlacksmith(root, state, node, actions) {
   });
   state.armory.forEach((item, idx) => entries.push({ owner: null, armoryIdx: idx, item }));
 
+  const indexed = entries.map((e, idx) => ({ ...e, idx }));
+  const weaponEntries = indexed.filter((e) => e.item.slot === 'weapon');
+  const armorEntries = indexed.filter((e) => e.item.slot === 'armor');
+
+  const renderForgeSection = (titleKey, list) => list.length === 0 ? '' : `
+    <div class="shop-section">
+      <h5 class="shop-section-title"><span>${t(titleKey)}</span><span class="muted" style="font-size:0.76rem">${list.length}</span></h5>
+      <div class="shop-grid">
+        ${list.map((e) => {
+          const cost = getUpgradeCost(e.item);
+          const maxed = e.item.upgradeLevel >= 3;
+          const label = `${getSlotLabel(e.item.slot)} · ${e.owner ? t('equippedBy', { name: e.owner.name }) : t('inArmoryChest')}`;
+          return renderShopCard(
+            e.item,
+            `<button class="btn btn-sm btn-gold upg-btn" data-idx="${e.idx}" ${maxed || state.resources.gold < cost ? 'disabled' : ''}>
+              ${maxed ? t('maxTempered') : t('temperBtn', { cost })}
+            </button>`,
+            { showDesc: false, topLeftLabel: label }
+          );
+        }).join('')}
+      </div>
+    </div>
+  `;
+
   root.innerHTML = `
     <div class="panel panel-bronze node-panel">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
@@ -155,28 +208,8 @@ function renderBlacksmith(root, state, node, actions) {
         <button class="btn btn-gold" id="btn-leave-node">${t('leaveForge')}</button>
       </div>
 
-      <div class="shop-grid">
-        ${entries.map((e, i) => {
-          const cost = getUpgradeCost(e.item);
-          const maxed = e.item.upgradeLevel >= 3;
-          return `
-            <div class="shop-card rarity-${e.item.rarity}">
-              <div>
-                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:3px">
-                  <span class="muted" style="font-size:0.72rem">${e.owner ? t('equippedBy', { name: e.owner.name }) : t('inArmoryChest')}</span>
-                  ${renderRarityBadge(e.item.rarity)}
-                </div>
-                <strong style="color:${RARITIES[e.item.rarity]?.color || '#eee'}">${getItemName(e.item)}</strong>
-                <div style="font-size:0.76rem;margin-top:4px">${formatItemStats(e.item)}</div>
-                ${getItemPerkLines(e.item).map((l) => `<div class="item-perk-line">${l}</div>`).join('')}
-              </div>
-              <button class="btn btn-sm btn-gold upg-btn" data-idx="${i}" ${maxed || state.resources.gold < cost ? 'disabled' : ''}>
-                ${maxed ? t('maxTempered') : t('temperBtn', { cost })}
-              </button>
-            </div>
-          `;
-        }).join('')}
-      </div>
+      ${renderForgeSection('shopWeaponsTitle', weaponEntries)}
+      ${renderForgeSection('shopArmorTitle', armorEntries)}
     </div>
   `;
 

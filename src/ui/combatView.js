@@ -33,7 +33,7 @@ function buildEnemyTeam(node) {
   if (node.type === 'boss') {
     const cfg = BOSS_ENCOUNTERS.finalBoss;
     const boss = createGladiator({ ...cfg.boss, tier: 8, tunicColor: '#a67b2e' });
-    const escorts = cfg.escorts.map((e, i) => createGladiator({ ...e, tier: 7, name: ['Valerius', 'Nicanor', 'Draco'][i], tunicColor: '#5c2152' }));
+    const escorts = cfg.escorts.map((e, i) => createGladiator({ ...e, tier: 7, name: ['Valerius', 'Nicanor'][i] || 'Warden', tunicColor: '#5c2152' }));
     return { school: { name: cfg.schoolName, subtitle: cfg.subtitle, doctrine: cfg.doctrine, bannerColor: cfg.bannerColor }, team: [boss, ...escorts], isBoss: true, isFinalBoss: true };
   }
   if (node.isMidBoss) {
@@ -46,11 +46,12 @@ function buildEnemyTeam(node) {
   const baseSchool = ENEMY_SCHOOLS.find((s) => s.id === node.schoolId) || ENEMY_SCHOOLS[0];
   const school = getSchoolLoc(baseSchool);
   const isElite = node.type === 'elite';
-  const count = Math.min(4, Math.max(2, Math.floor((tier + 1) / 2) + (isElite ? 1 : 0)));
+  const scaledTier = Math.max(1, Math.round(tier * 0.72) + (isElite ? 1 : 0));
+  const count = Math.min(4, Math.max(2, Math.floor((tier + 2) / 3) + (isElite ? 1 : 0)));
   const team = [];
   for (let i = 0; i < count; i++) {
     team.push(createGladiator({
-      tier: tier + (isElite ? 1 : 0),
+      tier: scaledTier,
       traitBias: baseSchool.traitBias,
       weapon: baseSchool.weapons[i % baseSchool.weapons.length],
       armor: baseSchool.armors[i % baseSchool.armors.length],
@@ -83,7 +84,7 @@ export function renderCombatView(root, state, node, actions) {
             <h2>${node.type === 'boss' ? t('colosseumTitle') : node.type === 'elite' ? t('eliteTitle') : t('arenaTitle')}</h2>
             <div class="gold-text" style="font-size:1rem;font-family:var(--font-serif)">${encounter.school.name} — ${encounter.school.subtitle}</div>
           </div>
-          <span class="badge badge-danger">${t('stageLabel', { tier: node.tier })}/8</span>
+          <span class="badge badge-danger">${t('stageLabel', { tier: node.tier })}/${state.map?.tiers?.length ? state.map.tiers.length - 1 : 12}</span>
         </div>
 
         <p style="font-size:0.88rem;color:var(--parchment)">${encounter.school.doctrine}</p>

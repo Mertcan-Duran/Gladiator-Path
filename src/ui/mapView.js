@@ -103,7 +103,7 @@ export function renderMapView(root, state, actions) {
             return `
               <button class="${cls}" data-nid="${n.id}" style="left:${p.x}px;top:${p.y}px" ${isReachable ? '' : 'aria-disabled="true"'}>
                 <span class="node-icon">${isFogNode ? '❓' : meta.icon}</span>
-                <span class="node-tier">${n.tier === 8 && !isFogNode ? 'BOSS' : n.tier === 0 ? 'START' : `T${n.tier}`}</span>
+                <span class="node-tier">${n.tier === totalTiers - 1 && !isFogNode ? 'BOSS' : n.tier === 0 ? 'START' : `T${n.tier}`}</span>
               </button>
             `;
           }).join('')}

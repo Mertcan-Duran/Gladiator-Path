@@ -118,15 +118,14 @@ export const BOSS_ENCOUNTERS = {
       weapon: 'gladius',
       armor: 'heavy',
       rarity: 'relic',
-      statBoost: 7,
-      hpMult: 2.0,
+      statBoost: 5,
+      hpMult: 1.6,
       isBoss: true,
       isFinalBoss: true,
     },
     escorts: [
       { traits: ['disciplined', 'loyal'], weapon: 'spear', armor: 'heavy', rarity: 'masterwork' },
       { traits: ['tactical', 'cautious'], weapon: 'trident_net', armor: 'light', rarity: 'masterwork' },
-      { traits: ['bloodthirsty', 'aggressive'], weapon: 'dual_sicae', armor: 'medium', rarity: 'masterwork' },
     ],
   },
 };

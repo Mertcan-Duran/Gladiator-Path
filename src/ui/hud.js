@@ -14,12 +14,13 @@ export function renderHud(hudEl, state, actions) {
   const aliveCount = state.gladiators.filter((g) => g.alive).length;
   const foodWarn = state.resources.food < aliveCount * 2;
   const stage = (state.map?.currentTier ?? 0);
+  const max = state.map?.tiers?.length ? state.map.tiers.length - 1 : 12;
   const lang = getLang();
 
   hudEl.innerHTML = `
     <div class="hud-brand">
       <span class="hud-title">LUDUS SANGUINIS</span>
-      <span class="hud-day">${t('dayLabel', { day: state.day, stage })}</span>
+      <span class="hud-day">${t('dayLabel', { day: state.day, stage, max })}</span>
       <span class="badge">${t('gladiatorsCount', { count: aliveCount })}</span>
     </div>
     <div class="hud-resources">

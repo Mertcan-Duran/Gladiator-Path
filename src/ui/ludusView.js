@@ -344,7 +344,7 @@ function renderGeneralArmoryTab(container, alive, state, actions, root) {
                 <div class="shop-card rarity-${item.rarity}">
                   <div>
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:3px">
-                      <span class="muted" style="font-size:0.7rem">${item.slot.toUpperCase()}</span>
+                      <span class="muted" style="font-size:0.7rem">${t(item.slot === 'weapon' ? 'slotWeapon' : 'slotArmor')}</span>
                       ${renderRarityBadge(item.rarity)}
                     </div>
                     <strong style="color:${RARITIES[item.rarity]?.color || '#eee'};font-size:0.85rem">${getItemName(item)}</strong>

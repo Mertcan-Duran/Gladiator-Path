@@ -24,18 +24,18 @@ function pickWeighted(pool) {
 }
 
 export function generateCampaignMap() {
-  const totalTiers = 9; // 0..8
+  const totalTiers = 13; // 0..12 (12 campaign stages)
   const tiers = [];
   const nodes = {};
 
-  // Vertical coordinate grid (bottom T0 -> top T8) inside 620x960 parchment board
-  const yBottom = 895;
-  const ySpan = 830;
+  // Vertical coordinate grid (bottom T0 -> top T12) inside parchment board
+  const yBottom = 1320;
+  const ySpan = 1240;
 
   for (let t = 0; t < totalTiers; t++) {
     let count = 3;
-    if (t === 0 || t === 8) count = 1;
-    else if (t === 2 || t === 4 || t === 6) count = 4;
+    if (t === 0 || t === 12) count = 1;
+    else if (t === 2 || t === 4 || t === 6 || t === 8 || t === 10) count = 4;
 
     const tierNodes = [];
     const y = Math.round(yBottom - (t / (totalTiers - 1)) * ySpan);
@@ -48,7 +48,7 @@ export function generateCampaignMap() {
       let type = 'arena';
       let title = 'Provincial Arena';
       let subtitle = '';
-      let danger = Math.min(5, Math.max(1, Math.ceil(t / 2)));
+      let danger = Math.min(5, Math.max(1, Math.ceil(t / 2.5)));
       let rewardHint = '+Coin, +Gloria';
       let school = null;
       let isMidBoss = false;
@@ -59,17 +59,17 @@ export function generateCampaignMap() {
         subtitle = 'Journey Begins';
         danger = 0;
         rewardHint = 'Choose your opening path';
-      } else if (t === 8) {
+      } else if (t === 12) {
         type = 'boss';
         title = 'Flavian Colosseum';
         subtitle = BOSS_ENCOUNTERS.finalBoss.subtitle;
         danger = 5;
         rewardHint = 'Imperial Triumph';
         school = BOSS_ENCOUNTERS.finalBoss;
-      } else if (t === 4 && lane === 0) {
+      } else if (t === 5 && lane === 0) {
         type = 'elite';
         title = 'Bellator’s Pit';
-        subtitle = 'Tier IV Champion';
+        subtitle = 'Tier V Champion';
         danger = 4;
         rewardHint = 'Masterwork Gear + 160 Coin';
         school = BOSS_ENCOUNTERS.midBoss;
@@ -85,7 +85,9 @@ export function generateCampaignMap() {
           type = lane === 0 ? 'arena' : lane === 1 ? 'market' : 'training';
         } else if (t === 2 && lane === 2) {
           type = 'recruit';
-        } else if (t === 7) {
+        } else if (t === 9 && lane === 0) {
+          type = 'elite';
+        } else if (t === 11) {
           // Pre-boss preparation tier
           type = lane === 0 ? 'blacksmith' : lane === 1 ? 'medicus' : 'market';
         } else if (lane === 0) {
@@ -103,7 +105,7 @@ export function generateCampaignMap() {
           school = ENEMY_SCHOOLS[Math.floor(Math.random() * ENEMY_SCHOOLS.length)];
           title = type === 'elite' ? `Elite: ${school.name}` : school.name;
           subtitle = school.subtitle;
-          danger = type === 'elite' ? Math.min(5, Math.ceil(t / 2) + 1) : Math.min(4, Math.ceil(t / 2));
+          danger = type === 'elite' ? Math.min(5, Math.ceil(t / 2.5) + 1) : Math.min(4, Math.ceil(t / 2.5));
           rewardHint = type === 'elite' ? 'High Coin + Rare Gear' : 'Coin + EXP + Gloria';
         } else if (type === 'market') {
           rewardHint = 'Gear & Rations';
@@ -170,7 +172,7 @@ export function generateCampaignMap() {
           inDegree.set(m.id, (inDegree.get(m.id) || 0) + 1);
         });
       } else if (nxt.length === 1) {
-        // Tier 7 all converge to Boss
+        // Pre-boss tier all converges to Boss
         node.nextIds.push(nxt[0].id);
         inDegree.set(nxt[0].id, (inDegree.get(nxt[0].id) || 0) + 1);
       } else {
