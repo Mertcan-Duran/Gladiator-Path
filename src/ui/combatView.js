@@ -494,9 +494,29 @@ function startLiveBattle(root, state, node, playerTeam, encounter, actions) {
 function handleBattleEnd(sim, state, node, actions) {
   if (sim.outcome === 'victory' && sim.polliceVersoTarget && !sim.polliceResolved) {
     const enemy = sim.polliceVersoTarget.source;
+    const living = state.gladiators.filter((g) => g.alive);
+    const avgLoyalty = living.length
+      ? Math.round(living.reduce((sum, g) => sum + g.loyalty, 0) / living.length)
+      : 0;
+    const fighterLoyaltyBadges = living
+      .map((g) => `<span class="badge">${g.name}: <strong>${Math.round(g.loyalty)}%</strong></span>`)
+      .join('');
+
     actions.showModal(`
       <h2>${t('polliceTitle')}</h2>
       <p style="font-size:0.9rem;line-height:1.45">${t('polliceText', { name: enemy.name })}</p>
+
+      <div class="panel" style="padding:10px 12px;display:flex;flex-direction:column;gap:8px">
+        <div class="muted" style="font-size:0.74rem;text-transform:uppercase;letter-spacing:0.05em">${t('polliceCurrentStatus')}</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <span class="badge badge-gold">🪙 <strong>${state.resources.gold}</strong> ${t('denarii')}</span>
+          <span class="badge">🍞 <strong>${state.resources.food}</strong> ${t('food')}</span>
+          <span class="badge">🏛️ <strong>${state.resources.fame}</strong> ${t('gloria')}</span>
+          <span class="badge badge-good">🤝 ${t('avgLoyaltyLabel')}: <strong>${avgLoyalty}%</strong></span>
+        </div>
+        ${fighterLoyaltyBadges ? `<div style="display:flex;gap:6px;flex-wrap:wrap">${fighterLoyaltyBadges}</div>` : ''}
+      </div>
+
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
         <button class="btn btn-primary" id="pv-kill">${t('polliceKill')}</button>
         <button class="btn btn-gold" id="pv-spare">${t('polliceSpare')}</button>

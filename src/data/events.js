@@ -59,8 +59,8 @@ export const EVENTS = [
           },
           {
             label: trMode()
-              ? 'Altınla sustur (-45 Dinar, +16 Sadakat, +10 Moral)'
-              : 'Bribe his silence with coin (-45 Denarii, +16 Loyalty, +10 Morale)',
+              ? 'Altınla sustur (-45 Coin, +16 Sadakat, +10 Moral)'
+              : 'Bribe his silence with coin (-45 Coin, +16 Loyalty, +10 Morale)',
             disabled: state.resources.gold < 45,
             apply(s) {
               s.resources.gold -= 45;
@@ -136,8 +136,8 @@ export const EVENTS = [
           },
           {
             label: trMode()
-              ? 'Onlarla bir testi Falernum şarabı paylaş (-20 Dinar, +22 Bağ, +10 Moral)'
-              : 'Share a jug of Falernian wine with them (-20 Denarii, +22 Affinity, +10 Morale)',
+              ? 'Onlarla bir testi Falernum şarabı paylaş (-20 Coin, +22 Bağ, +10 Moral)'
+              : 'Share a jug of Falernian wine with them (-20 Coin, +22 Affinity, +10 Morale)',
             disabled: state.resources.gold < 20,
             apply(s) {
               s.resources.gold -= 20;
@@ -166,8 +166,8 @@ export const EVENTS = [
         choices: [
           {
             label: trMode()
-              ? `Himayeyi kabul et (+95 Dinar, +10 Şan, ${star.name} +1 Saldırganlık)`
-              : `Accept patronage (+95 Denarii, +10 Gloria, ${star.name} gains +1 Aggression)`,
+              ? `Himayeyi kabul et (+95 Coin, +10 Şan, ${star.name} +1 Saldırganlık)`
+              : `Accept patronage (+95 Coin, +10 Gloria, ${star.name} gains +1 Aggression)`,
             apply(s) {
               s.resources.gold += 95;
               s.resources.fame += 10;
@@ -263,8 +263,8 @@ export const EVENTS = [
         choices: [
           {
             label: trMode()
-              ? 'Kamp cerrahı tut (-25 Dinar, +20 Can, +14 Sadakat)'
-              : 'Hire a camp surgeon (-25 Denarii, +20 HP, +14 Loyalty)',
+              ? 'Kamp cerrahı tut (-25 Coin, +20 Can, +14 Sadakat)'
+              : 'Hire a camp surgeon (-25 Coin, +20 HP, +14 Loyalty)',
             disabled: state.resources.gold < 25,
             apply(s) {
               s.resources.gold -= 25;
@@ -307,7 +307,7 @@ export const EVENTS = [
           : `A hooded merchant unrolls oiled goatskin behind your wagon. Beneath lies a pristine ${itemName} still etched with imperial gold.`,
         choices: [
           {
-            label: trMode() ? `Yadigârı Satın Al (${price} Dinar)` : `Purchase the Relic (${price} Denarii)`,
+            label: trMode() ? `Yadigârı Satın Al (${price} Coin)` : `Purchase the Relic (${price} Coin)`,
             disabled: state.resources.gold < price,
             apply(s) {
               s.resources.gold -= price;
@@ -318,7 +318,7 @@ export const EVENTS = [
             },
           },
           {
-            label: trMode() ? 'Bunun yerine erzak ve gümüş takas et (-10 Erzak, -35 Dinar)' : 'Trade extra rations & silver instead (-10 Food, -35 Denarii)',
+            label: trMode() ? 'Bunun yerine erzak ve gümüş takas et (-10 Erzak, -35 Coin)' : 'Trade extra rations & silver instead (-10 Food, -35 Coin)',
             disabled: state.resources.food < 10 || state.resources.gold < 35,
             apply(s) {
               s.resources.food -= 10;
@@ -348,13 +348,13 @@ export const EVENTS = [
       return {
         title: trMode() ? 'Rakip Lanista’dan Alay' : 'Taunt from a Rival Lanista',
         text: trMode()
-          ? `Lanista Vettius tahtırevanını kampının önünde durdurup çamura 60 Dinar fırlatıyor. "Senin ${champ.name} yumuşak görünüyor. Bırak burada benim çukur köpeğimle dövüşsün — kazanan keseyi alır!"`
-          : `Lanista Vettius halts his litter outside your camp, tossing 60 Denarii into the mud. "Your ${champ.name} looks soft. Let him duel my pit dog right here—winner takes the purse!"`,
+          ? `Lanista Vettius tahtırevanını kampının önünde durdurup çamura 60 Coin fırlatıyor. "Senin ${champ.name} yumuşak görünüyor. Bırak burada benim çukur köpeğimle dövüşsün — kazanan keseyi alır!"`
+          : `Lanista Vettius halts his litter outside your camp, tossing 60 Coin into the mud. "Your ${champ.name} looks soft. Let him duel my pit dog right here—winner takes the purse!"`,
         choices: [
           {
             label: trMode()
-              ? `${champ.name}’i düelloya gönder (İstatistiklere göre %75 şans; kazanırsan +80 Dinar ve +10 Şan)`
-              : `Send ${champ.name} to duel (+75% win chance based on stats; win +80 Denarii & +10 Gloria)`,
+              ? `${champ.name}’i düelloya gönder (İstatistiklere göre %75 şans; kazanırsan +80 Coin ve +10 Şan)`
+              : `Send ${champ.name} to duel (+75% win chance based on stats; win +80 Coin & +10 Gloria)`,
             apply(s) {
               const score = champ.attrs.str + champ.attrs.agi + champ.attrs.def + Math.random() * 14;
               if (score >= 34) {
@@ -364,15 +364,15 @@ export const EVENTS = [
                 champ.attrs.exp += 2;
                 addChronicle(champ, trMode() ? 'Yol kenarı düellosunda Lanista Vettius’u küçük düşürdü.' : 'Humiliated Lanista Vettius in a roadside duel.');
                 return trMode()
-                  ? `${champ.name}, Vettius’un savaşçısını yirmi saniyede devirir! 80 Dinar cebine girer.`
-                  : `${champ.name} drops Vettius's fighter in twenty seconds! You pocket 80 Denarii.`;
+                  ? `${champ.name}, Vettius’un savaşçısını yirmi saniyede devirir! 80 Coin cebine girer.`
+                  : `${champ.name} drops Vettius's fighter in twenty seconds! You pocket 80 Coin.`;
               }
               champ.hp = Math.max(8, champ.hp - 28);
               champ.morale = Math.max(20, champ.morale - 12);
               s.resources.gold = Math.max(0, s.resources.gold - 35);
               return trMode()
-                ? `Vettius’un azmanı ${champ.name}’i gafil avlar! Utanç içinde 35 Dinar ödersin.`
-                : `Vettius's brute catches ${champ.name} off-guard! You pay 35 Denarii in shame.`;
+                ? `Vettius’un azmanı ${champ.name}’i gafil avlar! Utanç içinde 35 Coin ödersin.`
+                : `Vettius's brute catches ${champ.name} off-guard! You pay 35 Coin in shame.`;
             },
           },
           {
@@ -401,7 +401,7 @@ export const EVENTS = [
           : `Half your grain sacks have rotted from rain on the Appian Way. Hungry gladiators turn sullen—and sullen fighters ignore orders.`,
         choices: [
           {
-            label: trMode() ? 'Çiftçilerden acil erzak al (-45 Dinar, +14 Erzak)' : 'Buy emergency rations from farmers (-45 Denarii, +14 Food)',
+            label: trMode() ? 'Çiftçilerden acil erzak al (-45 Coin, +14 Erzak)' : 'Buy emergency rations from farmers (-45 Coin, +14 Food)',
             disabled: state.resources.gold < 45,
             apply(s) {
               s.resources.gold -= 45;
@@ -427,11 +427,11 @@ export const EVENTS = [
       return {
         title: trMode() ? 'Magistrat’ın Fısıltısı' : 'The Magistrate’s Whisper',
         text: trMode()
-          ? `Yerel bir Aedilis, kendi tuttuğu hanenin bahisleri kazanabilmesi için bir sonraki oyunlardan önce takımını biraz aç bırakırsan sana 120 Dinar teklif ediyor.`
-          : `A local Aedile offers 120 Denarii if you agree to starve your squad slightly before the next games so his favored house wins its wagers.`,
+          ? `Yerel bir Aedilis, kendi tuttuğu hanenin bahisleri kazanabilmesi için bir sonraki oyunlardan önce takımını biraz aç bırakırsan sana 120 Coin teklif ediyor.`
+          : `A local Aedile offers 120 Coin if you agree to starve your squad slightly before the next games so his favored house wins its wagers.`,
         choices: [
           {
-            label: trMode() ? 'Kanlı parayı al (+120 Dinar, -12 Şan, Takıma +15 Yorgunluk)' : 'Take the blood money (+120 Denarii, -12 Gloria, +15 Fatigue to team)',
+            label: trMode() ? 'Kanlı parayı al (+120 Coin, -12 Şan, Takıma +15 Yorgunluk)' : 'Take the blood money (+120 Coin, -12 Gloria, +15 Fatigue to team)',
             apply(s) {
               s.resources.gold += 120;
               s.resources.fame = Math.max(0, s.resources.fame - 12);
@@ -466,7 +466,7 @@ export const EVENTS = [
         choices: [
           {
             label: canRecruit
-              ? (trMode() ? 'Onu takıma al (-50 Dinar, kıdemli savaşçı kazan)' : 'Take him into the squad (-50 Denarii, gain veteran fighter)')
+              ? (trMode() ? 'Onu takıma al (-50 Coin, kıdemli savaşçı kazan)' : 'Take him into the squad (-50 Coin, gain veteran fighter)')
               : (trMode() ? 'Kadro dolu (5/5) — yedek erzakla donat (+10 Şan)' : 'Squad full (5/5) — equip him from spare scraps (+10 Gloria)'),
             disabled: canRecruit && state.resources.gold < 50,
             apply(s) {
@@ -487,7 +487,7 @@ export const EVENTS = [
             },
           },
           {
-            label: trMode() ? 'Onu şehir muhafızlarına teslim et (+65 Dinar, -8 Takım Sadakati)' : 'Hand him to the city watch (+65 Denarii, -8 Team Loyalty)',
+            label: trMode() ? 'Onu şehir muhafızlarına teslim et (+65 Coin, -8 Takım Sadakati)' : 'Hand him to the city watch (+65 Coin, -8 Team Loyalty)',
             apply(s) {
               s.resources.gold += 65;
               s.gladiators.forEach((x) => { x.loyalty = Math.max(10, x.loyalty - 8); });
@@ -546,7 +546,7 @@ export const EVENTS = [
           : `A one-eyed retired champion offers to put your entire Ludus through grueling wooden-sword drills until sunrise.`,
         choices: [
           {
-            label: trMode() ? 'Zorlu talimler için kirala (-40 Dinar, herkese +1 Güç ve +1 Disiplin, +20 Yorgunluk)' : 'Hire him for brutal drills (-40 Denarii, +1 STR & +1 DIS to all, +20 Fatigue)',
+            label: trMode() ? 'Zorlu talimler için kirala (-40 Coin, herkese +1 Güç ve +1 Disiplin, +20 Yorgunluk)' : 'Hire him for brutal drills (-40 Coin, +1 STR & +1 DIS to all, +20 Fatigue)',
             disabled: state.resources.gold < 40,
             apply(s) {
               s.resources.gold -= 40;
@@ -578,7 +578,7 @@ export const EVENTS = [
           : `A chill damp fog settles over the camp. Two fighters wake shivering with marsh fever.`,
         choices: [
           {
-            label: trMode() ? 'Bitki iksiri satın al (-30 Dinar, herkes sağlıklı kalır, +6 Moral)' : 'Buy herbalist tonic (-30 Denarii, everyone stays healthy, +6 Morale)',
+            label: trMode() ? 'Bitki iksiri satın al (-30 Coin, herkes sağlıklı kalır, +6 Moral)' : 'Buy herbalist tonic (-30 Coin, everyone stays healthy, +6 Morale)',
             disabled: state.resources.gold < 30,
             apply(s) {
               s.resources.gold -= 30;
@@ -610,7 +610,7 @@ export const EVENTS = [
           : `Barefoot street children follow your wagon chanting your gladiators' names, tossing wooden practice swords and stolen apples.`,
         choices: [
           {
-            label: trMode() ? 'Onlara bakır sikke at (-15 Dinar, +10 Şan, +10 Takım Morali)' : 'Toss them copper coins (-15 Denarii, +10 Gloria, +10 Team Morale)',
+            label: trMode() ? 'Onlara bakır sikke at (-15 Coin, +10 Şan, +10 Takım Morali)' : 'Toss them copper coins (-15 Coin, +10 Gloria, +10 Team Morale)',
             disabled: state.resources.gold < 15,
             apply(s) {
               s.resources.gold -= 15;
@@ -643,7 +643,7 @@ export const EVENTS = [
           : `A grieving mother asks for the ashes or keepsake of ${subject}, weeping quietly beneath the olive trees.`,
         choices: [
           {
-            label: trMode() ? 'Ona cenaze kesesi ver (-30 Dinar, +18 Takım Sadakati, +8 Şan)' : 'Give her a burial purse (-30 Denarii, +18 Team Loyalty, +8 Gloria)',
+            label: trMode() ? 'Ona cenaze kesesi ver (-30 Coin, +18 Takım Sadakati, +8 Şan)' : 'Give her a burial purse (-30 Coin, +18 Team Loyalty, +8 Gloria)',
             disabled: state.resources.gold < 30,
             apply(s) {
               s.resources.gold -= 30;
@@ -684,10 +684,10 @@ export const EVENTS = [
             },
           },
           {
-            label: trMode() ? 'Sandığı açmadan sat (+75 Dinar)' : 'Sell the armor unopened (+75 Denarii)',
+            label: trMode() ? 'Sandığı açmadan sat (+75 Coin)' : 'Sell the armor unopened (+75 Coin)',
             apply(s) {
               s.resources.gold += 75;
-              return trMode() ? `75 Dinar savaş sandığına şıngırdar.` : `75 Denarii clink into the war chest.`;
+              return trMode() ? `75 Coin savaş sandığına şıngırdar.` : `75 Coin clink into the war chest.`;
             },
           },
         ],

@@ -6,7 +6,7 @@ import { ENEMY_SCHOOLS, BOSS_ENCOUNTERS } from '../data/names.js';
 
 export const NODE_META = {
   start: { icon: '🏛️', label: 'Ludus Gate', desc: 'Your gladiator school departs along the Appian Way.' },
-  arena: { icon: '⚔️', label: 'Arena Bout', desc: 'Standard sand match against a rival Ludus. Earns Denarii & Gloria.' },
+  arena: { icon: '⚔️', label: 'Arena Bout', desc: 'Standard sand match against a rival Ludus. Earns Coin & Gloria.' },
   elite: { icon: '💀', label: 'Elite Pit', desc: 'Deadly champions with tempered/masterwork spoils and high Gloria.' },
   market: { icon: '⚖️', label: 'Forum Market', desc: 'Buy weapons, armor, and food rations, or sell loot.' },
   blacksmith: { icon: '⚒️', label: 'Faber Forge', desc: 'Temper and upgrade existing weapons and armor (+1 to +3).' },
@@ -14,7 +14,7 @@ export const NODE_META = {
   recruit: { icon: '⛓️', label: 'Slave Market', desc: 'Inspect and purchase new gladiators to bolster your roster.' },
   training: { icon: '🛡️', label: 'Campus Grounds', desc: 'High-intensity squad drills with bonus attribute gains.' },
   event: { icon: '📜', label: 'Road Encounter', desc: 'Unpredictable Roman intrigue, bargains, or dilemmas.' },
-  gamble: { icon: '🎲', label: 'Tali & Pit Wagers', desc: 'Risk Denarii on Roman knucklebones or side-pit champions.' },
+  gamble: { icon: '🎲', label: 'Tali & Pit Wagers', desc: 'Risk Coin on Roman knucklebones or side-pit champions.' },
   boss: { icon: '👑', label: 'Colosseum Finals', desc: 'Face Spiculus Invictus before the Emperor for ultimate victory.' },
 };
 
@@ -48,7 +48,7 @@ export function generateCampaignMap() {
       let title = 'Provincial Arena';
       let subtitle = '';
       let danger = Math.min(5, Math.max(1, Math.ceil(t / 2)));
-      let rewardHint = '+Denarii, +Gloria';
+      let rewardHint = '+Coin, +Gloria';
       let school = null;
       let isMidBoss = false;
 
@@ -70,7 +70,7 @@ export function generateCampaignMap() {
         title = 'Bellator’s Pit';
         subtitle = 'Tier IV Champion';
         danger = 4;
-        rewardHint = 'Masterwork Gear + 160 Denarii';
+        rewardHint = 'Masterwork Gear + 160 Coin';
         school = BOSS_ENCOUNTERS.midBoss;
         isMidBoss = true;
       } else {
@@ -103,7 +103,7 @@ export function generateCampaignMap() {
           title = type === 'elite' ? `Elite: ${school.name}` : school.name;
           subtitle = school.subtitle;
           danger = type === 'elite' ? Math.min(5, Math.ceil(t / 2) + 1) : Math.min(4, Math.ceil(t / 2));
-          rewardHint = type === 'elite' ? 'High Denarii + Rare Gear' : 'Denarii + EXP + Gloria';
+          rewardHint = type === 'elite' ? 'High Coin + Rare Gear' : 'Coin + EXP + Gloria';
         } else if (type === 'market') {
           rewardHint = 'Gear & Rations';
           danger = 0;
@@ -120,7 +120,7 @@ export function generateCampaignMap() {
           rewardHint = 'Squad Attribute Drills';
           danger = 1;
         } else if (type === 'gamble') {
-          rewardHint = 'High-Risk Denarii';
+          rewardHint = 'High-Risk Coin';
           danger = 2;
         } else {
           rewardHint = 'Mystery Encounter';

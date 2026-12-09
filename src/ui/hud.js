@@ -1,5 +1,5 @@
 /**
- * Persistent Top HUD Bar with Denarii, Food, Meds, Gloria, Day, Audio Mute, Language Toggle, and Help.
+ * Persistent Top HUD Bar with Coin, Food, Meds, Gloria, Day, Audio Mute, Language Toggle, and Help.
  */
 import { audio } from '../engine/audio.js';
 import { t, getLang } from '../data/i18n.js';
