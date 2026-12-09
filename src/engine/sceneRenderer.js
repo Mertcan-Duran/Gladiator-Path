@@ -6,7 +6,7 @@
  */
 import { getLang } from '../data/i18n.js';
 import { audio } from './audio.js';
-import { getGladiatorSprite, getGladiatorWalkSheet } from './assets.js';
+import { getGladiatorSprite, getGladiatorWalkSheet, getGladiatorAttackSheet, getGladiatorDefendSprite } from './assets.js';
 
 const SCENE_W = 900;
 const SCENE_H = 320;
@@ -113,7 +113,7 @@ function drawFlyingCoin(ctx, c) {
   ctx.restore();
 }
 
-function drawActorSprite(ctx, { x, y, dir = 1, skin = '#d5a87e', tunic = '#8c2222', armorClass = 'medium', helmetStyle = 'murmillo', weapon = 'gladius', spriteArchetype = null, isBoss = false, walking = false, walkPhase = 0, bob = 0, armPose = 0, kneeDrop = false, fallen = false, label = '', labelColor = '#f5e8cc', scale = 1.1 }) {
+function drawActorSprite(ctx, { x, y, dir = 1, skin = '#d5a87e', tunic = '#8c2222', armorClass = 'medium', helmetStyle = 'murmillo', weapon = 'gladius', spriteArchetype = null, isBoss = false, walking = false, walkPhase = 0, attacking = false, attackProgress = 0, guarding = false, bob = 0, armPose = 0, kneeDrop = false, fallen = false, label = '', labelColor = '#f5e8cc', scale = 1.1 }) {
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(scale, scale);
@@ -125,15 +125,31 @@ function drawActorSprite(ctx, { x, y, dir = 1, skin = '#d5a87e', tunic = '#8c222
   ctx.fill();
 
   const pxSprite = spriteArchetype ? getGladiatorSprite(spriteArchetype, isBoss) : null;
+  const attackSheet = (attacking && spriteArchetype) ? getGladiatorAttackSheet(spriteArchetype, isBoss) : null;
+  const defendSprite = (guarding && spriteArchetype) ? getGladiatorDefendSprite(spriteArchetype, isBoss) : null;
   const walkSheet = (walking && spriteArchetype) ? getGladiatorWalkSheet(spriteArchetype, isBoss) : null;
-  if (pxSprite || walkSheet) {
+  if (pxSprite || attackSheet || defendSprite || walkSheet) {
     ctx.imageSmoothingEnabled = false;
     const spSize = 56;
     ctx.save();
     if (fallen) {
       ctx.translate(0, 4);
       ctx.rotate(dir * Math.PI * 0.5);
-      ctx.drawImage(pxSprite || walkSheet.img, -spSize / 2, -spSize / 2, spSize, spSize);
+      ctx.drawImage(pxSprite || walkSheet?.img || defendSprite || attackSheet.img, -spSize / 2, -spSize / 2, spSize, spSize);
+    } else if (attackSheet && !kneeDrop) {
+      ctx.translate(0, 13);
+      ctx.scale(dir, 1);
+      const p = ((attackProgress % 1) + 1) % 1;
+      const fIdx = p < 0.22 ? 0 : p < 0.56 ? 1 : p < 0.80 ? 2 : 3;
+      ctx.drawImage(
+        attackSheet.img,
+        fIdx * attackSheet.frameW, 0, attackSheet.frameW, attackSheet.frameH,
+        -spSize / 2, -spSize, spSize, spSize
+      );
+    } else if (defendSprite && !kneeDrop) {
+      ctx.translate(0, 13);
+      ctx.scale(dir, 1);
+      ctx.drawImage(defendSprite, -spSize / 2, -spSize, spSize, spSize);
     } else if (walkSheet && !kneeDrop) {
       ctx.translate(0, 13);
       ctx.scale(dir, 1);
@@ -854,8 +870,10 @@ export function createPitBrawlScene(canvas, initialChamp) {
       helmetStyle: 'none',
       weapon: 'bare',
       spriteArchetype: champ?.weapon?.archetype || null,
-      walking: fightState === 'fighting' && !champKnee && !champFallen && (fightTimer < 0.6 || (fightTimer > 1.25 && fightTimer < 1.85)),
+      walking: fightState === 'fighting' && !champKnee && !champFallen && champArm <= 0.5 && (fightTimer < 0.6 || (fightTimer > 1.25 && fightTimer < 1.85)),
       walkPhase: fightTimer * 12,
+      attacking: fightState === 'fighting' && !champKnee && !champFallen && champArm > 0.5,
+      attackProgress: fightTimer < 0.6 ? Math.min(0.99, (fightTimer - 0.15) / 0.45) : Math.min(0.99, (fightTimer - 1.25) / 0.45),
       bob: time * 5,
       armPose: champArm,
       kneeDrop: champKnee,
@@ -1678,11 +1696,16 @@ export function createCampusScene(canvas, gladiators = []) {
       let armPose = 0;
       let isWalking = false;
       let walkPhase = 0;
+      let isAttacking = false;
+      let attackProgress = 0;
+      let isGuarding = false;
 
       if (drillState === 'drilling') {
         if (drillKind === 'str') {
           gx += 95 + Math.sin(drillTimer * 12) * 12;
           armPose = 0.4 + Math.sin(drillTimer * 12) * 0.9;
+          isAttacking = true;
+          attackProgress = (drillTimer * 2.4) % 1;
         } else if (drillKind === 'agi') {
           const p = Math.min(1, drillTimer / 1.65);
           gx = 150 + idx * 50 + p * 380;
@@ -1691,7 +1714,8 @@ export function createCampusScene(canvas, gladiators = []) {
           isWalking = true;
           walkPhase = drillTimer * 14;
         } else if (drillKind === 'dis') {
-          armPose = -1.25; // Synchronized salute!
+          armPose = -1.25; // Synchronized salute / shield wall!
+          isGuarding = true;
         }
       }
 
@@ -1707,6 +1731,9 @@ export function createCampusScene(canvas, gladiators = []) {
         spriteArchetype: g.weapon?.archetype || 'gladius',
         walking: isWalking,
         walkPhase,
+        attacking: isAttacking,
+        attackProgress,
+        guarding: isGuarding,
         bob: time * 3 + idx,
         armPose,
         label: g.name,

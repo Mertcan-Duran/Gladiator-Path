@@ -19,6 +19,7 @@ const SPRITE_PATHS = {
 };
 
 export const WALK_FRAME_COUNT = 6;
+export const ATTACK_FRAME_COUNT = 4;
 
 const WALK_SPRITE_PATHS = {
   gladius: 'assets/sprites/gladius_walk.png',
@@ -28,6 +29,26 @@ const WALK_SPRITE_PATHS = {
   heavy_axe: 'assets/sprites/heavy_axe_walk.png',
   daggers: 'assets/sprites/daggers_walk.png',
   boss: 'assets/sprites/boss_spiculus_walk.png',
+};
+
+const ATTACK_SPRITE_PATHS = {
+  gladius: 'assets/sprites/gladius_attack.png',
+  dual_sicae: 'assets/sprites/dual_sicae_attack.png',
+  spear: 'assets/sprites/spear_attack.png',
+  trident_net: 'assets/sprites/trident_net_attack.png',
+  heavy_axe: 'assets/sprites/heavy_axe_attack.png',
+  daggers: 'assets/sprites/daggers_attack.png',
+  boss: 'assets/sprites/boss_spiculus_attack.png',
+};
+
+const DEFEND_SPRITE_PATHS = {
+  gladius: 'assets/sprites/gladius_defend.png',
+  dual_sicae: 'assets/sprites/dual_sicae_defend.png',
+  spear: 'assets/sprites/spear_defend.png',
+  trident_net: 'assets/sprites/trident_net_defend.png',
+  heavy_axe: 'assets/sprites/heavy_axe_defend.png',
+  daggers: 'assets/sprites/daggers_defend.png',
+  boss: 'assets/sprites/boss_spiculus_defend.png',
 };
 
 const ICON_PATHS = {
@@ -61,6 +82,8 @@ export function loadGameAssets() {
   Object.values(BACKDROP_PATHS).forEach(preloadImage);
   Object.values(SPRITE_PATHS).forEach(preloadImage);
   Object.values(WALK_SPRITE_PATHS).forEach(preloadImage);
+  Object.values(ATTACK_SPRITE_PATHS).forEach(preloadImage);
+  Object.values(DEFEND_SPRITE_PATHS).forEach(preloadImage);
   Object.values(ICON_PATHS).forEach(preloadImage);
 }
 
@@ -96,6 +119,30 @@ export function getGladiatorWalkSheet(archetype, isBoss = false) {
     };
   }
   return null;
+}
+
+export function getGladiatorAttackSheet(archetype, isBoss = false) {
+  const path = isBoss
+    ? ATTACK_SPRITE_PATHS.boss
+    : (ATTACK_SPRITE_PATHS[archetype] || ATTACK_SPRITE_PATHS.gladius);
+  const img = preloadImage(path);
+  if (img && img.complete && img.naturalWidth >= ATTACK_FRAME_COUNT * 32) {
+    return {
+      img,
+      frames: ATTACK_FRAME_COUNT,
+      frameW: Math.floor(img.naturalWidth / ATTACK_FRAME_COUNT),
+      frameH: img.naturalHeight,
+    };
+  }
+  return null;
+}
+
+export function getGladiatorDefendSprite(archetype, isBoss = false) {
+  const path = isBoss
+    ? DEFEND_SPRITE_PATHS.boss
+    : (DEFEND_SPRITE_PATHS[archetype] || DEFEND_SPRITE_PATHS.gladius);
+  const img = preloadImage(path);
+  return (img && img.complete && img.naturalWidth > 0) ? img : null;
 }
 
 export function getItemIconUrl(item) {

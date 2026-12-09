@@ -138,6 +138,7 @@ export class CombatSimulation {
       netCastTimer: 0,
       flashTimer: 0,
       shieldRaiseTimer: 0,
+      isGuarding: false,
       staggerTimer: 0,
       order: null, // { command, targetId, anchorX, anchorY, timer, defying }
       recentOrderTimestamps: [],
@@ -584,6 +585,7 @@ export class CombatSimulation {
     const ovalDist = Math.hypot((u.x - ARENA_CX) / (ARENA_RX - 22), (u.y - ARENA_CY) / (ARENA_RY - 20));
     const nearestFoe = [...foes].sort((a, b) => Math.hypot(a.x - u.x, a.y - u.y) - Math.hypot(b.x - u.x, b.y - u.y))[0];
     const nearestDist = nearestFoe ? Math.hypot(nearestFoe.x - u.x, nearestFoe.y - u.y) : 999;
+    u.isGuarding = (cmd === 'defend' || cmd === 'hold' || (cmd === 'retreat' && ovalDist > 0.78 && nearestDist < 78));
 
     if (cmd === 'retreat') {
       if (ovalDist > 0.78 && nearestDist < 78) {
@@ -627,23 +629,29 @@ export class CombatSimulation {
       }
       if (target) {
         u.facing = Math.atan2(target.y - u.y, target.x - u.x);
-        if (Math.hypot(target.x - u.x, target.y - u.y) <= u.source.weapon.range + 8) {
+        const tDist = Math.hypot(target.x - u.x, target.y - u.y);
+        if (tDist <= u.source.weapon.range + 95) {
+          u.shieldRaiseTimer = Math.max(u.shieldRaiseTimer, 0.25);
+        }
+        if (tDist <= u.source.weapon.range + 8) {
           wantsAttack = true;
         }
       }
-    } else if (cmd === 'defend' && target) {
-      const dist = Math.hypot(target.x - u.x, target.y - u.y);
-      const desired = u.source.weapon.range + 12;
-      u.facing = Math.atan2(target.y - u.y, target.x - u.x);
-      if (dist > desired + 12) {
-        goalX = target.x;
-        goalY = target.y;
-      } else if (dist < desired - 12 && ovalDist < 0.78) {
-        goalX = u.x - Math.cos(u.facing) * 60;
-        goalY = u.y - Math.sin(u.facing) * 60;
+    } else if (cmd === 'defend') {
+      u.shieldRaiseTimer = Math.max(u.shieldRaiseTimer, 0.35);
+      if (target) {
+        const dist = Math.hypot(target.x - u.x, target.y - u.y);
+        const desired = u.source.weapon.range + 12;
+        u.facing = Math.atan2(target.y - u.y, target.x - u.x);
+        if (dist > desired + 12) {
+          goalX = target.x;
+          goalY = target.y;
+        } else if (dist < desired - 12 && ovalDist < 0.78) {
+          goalX = u.x - Math.cos(u.facing) * 60;
+          goalY = u.y - Math.sin(u.facing) * 60;
+        }
+        wantsAttack = dist <= u.source.weapon.range + 8 && u.attackCooldown <= -0.18;
       }
-      wantsAttack = dist <= u.source.weapon.range + 8 && u.attackCooldown <= -0.18;
-      if (u.shieldRaiseTimer <= 0) u.shieldRaiseTimer = 0.35;
     } else if (target) {
       // attack, focus, finish — flank/surround + intercept moving foes
       if (cmd === 'finish') moveSpeed *= 1.16;
@@ -793,8 +801,8 @@ export class CombatSimulation {
 
     if (w.archetype === 'heavy_axe') {
       attacker.animState = 'strike';
-      attacker.animTimer = 0.44;
-      attacker.animMaxTimer = 0.44;
+      attacker.animTimer = 0.48;
+      attacker.animMaxTimer = 0.48;
       attacker.strikeHand = 0;
       attacker.lastStrikeType = 'axe_cleave';
 
@@ -847,24 +855,24 @@ export class CombatSimulation {
   _executeSingleStrike(attacker, defender, cmd, { isOffhand = false, hand = 0, dmgMult = 1.0, forceImpale = false } = {}) {
     const w = attacker.source.weapon;
     const arch = w.archetype;
-    let animDur = 0.30;
+    let animDur = 0.36;
     let style = 'gladius_cut';
     let color = cmd === 'finish' ? '#ff6a4d' : '#fff1d0';
 
     if (arch === 'spear') {
-      animDur = 0.34;
+      animDur = 0.38;
       style = 'spear_thrust';
       color = forceImpale ? '#ffcf5c' : '#f0f6ff';
     } else if (arch === 'trident_net') {
-      animDur = 0.34;
+      animDur = 0.38;
       style = 'trident_stab';
       color = '#9be8ff';
     } else if (arch === 'dual_sicae') {
-      animDur = 0.24;
+      animDur = 0.28;
       style = 'sica_x';
       color = isOffhand ? '#ff917a' : '#ffdfcf';
     } else if (arch === 'daggers') {
-      animDur = 0.22;
+      animDur = 0.26;
       style = 'dagger_jab';
       color = '#d9b8ff';
     }
@@ -977,10 +985,10 @@ export class CombatSimulation {
         this._triggerImpactFeel(6.2, 0.16, 0.04);
         this.floatingNumbers.push({ x: defender.x, y: defender.y - 52, text: t('floatGuardBreak'), color: '#ff9d52', vy: -32, timer: 1.0, maxTimer: 1.0 });
       } else {
-        defender.shieldRaiseTimer = 0.32;
+        defender.shieldRaiseTimer = 0.45;
         defender.animState = 'block';
-        defender.animTimer = 0.22;
-        defender.animMaxTimer = 0.22;
+        defender.animTimer = 0.32;
+        defender.animMaxTimer = 0.32;
         defender.hitRecoilX = Math.cos(attacker.facing) * 5;
         defender.hitRecoilY = Math.sin(attacker.facing) * 3;
         audio.playShieldBlock();

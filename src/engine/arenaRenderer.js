@@ -7,7 +7,7 @@
 import { ARENA_W, ARENA_H, ARENA_CX, ARENA_CY, ARENA_RX, ARENA_RY } from './combatSim.js';
 import { getCommandLabel } from './obedience.js';
 import { getLang } from '../data/i18n.js';
-import { getBackdrop, getGladiatorSprite, getGladiatorWalkSheet } from './assets.js';
+import { getBackdrop, getGladiatorSprite, getGladiatorWalkSheet, getGladiatorAttackSheet, getGladiatorDefendSprite } from './assets.js';
 
 let cachedBackdrop = null;
 
@@ -727,19 +727,48 @@ function drawStandingBody(ctx, u, g, scale, isSelected, isHovered, isTargeted, t
   const ry = u.hitRecoilY || 0;
   const tilt = u.hurtTilt || 0;
   const sprite = getGladiatorSprite(g.weapon.archetype, g.isBoss);
+  const attackSheet = (u.animState === 'strike' && strikeProgress >= 0)
+    ? getGladiatorAttackSheet(g.weapon.archetype, g.isBoss)
+    : null;
+  const defendSprite = getGladiatorDefendSprite(g.weapon.archetype, g.isBoss);
   const walkSheet = u.animState === 'move' ? getGladiatorWalkSheet(g.weapon.archetype, g.isBoss) : null;
   const spriteSize = 68 * scale;
 
-  if (sprite || walkSheet) {
+  const isAttacking = (u.animState === 'strike' && strikeProgress >= 0 && !!attackSheet);
+  const isDefendingPose = (!isAttacking && !!defendSprite && (
+    u.animState === 'block'
+    || u.shieldSlamTimer > 0
+    || (u.animState !== 'move' && (u.isGuarding || u.shieldRaiseTimer > 0))
+  ));
+
+  if (sprite || attackSheet || defendSprite || walkSheet) {
     const idSeed = (u.id?.charCodeAt(u.id.length - 1) || 0) * 0.7;
-    const strikeTilt = strikeProgress >= 0 ? dir * Math.sin(strikeProgress * Math.PI) * 0.075 : 0;
+    const strikeTilt = (!isAttacking && strikeProgress >= 0) ? dir * Math.sin(strikeProgress * Math.PI) * 0.075 : 0;
     const totalTilt = tilt + strikeTilt;
+    const guardShift = isDefendingPose
+      ? (u.shieldSlamTimer > 0 ? dir * 6 : u.animState === 'block' ? -dir * 2.5 : 0)
+      : 0;
     ctx.save();
-    ctx.translate(x + lunge + rx, y + ry + 11);
+    ctx.translate(x + lunge + rx + guardShift, y + ry + 11);
     if (Math.abs(totalTilt) > 0.005) ctx.rotate(totalTilt);
     if (u.flashTimer > 0) ctx.filter = 'brightness(2.2)';
 
-    if (walkSheet) {
+    if (isAttacking) {
+      let fIdx = strikeProgress < 0.22 ? 0 : strikeProgress < 0.56 ? 1 : strikeProgress < 0.80 ? 2 : 3;
+      if ((g.weapon.archetype === 'dual_sicae' || g.weapon.archetype === 'daggers') && u.strikeHand === 1) {
+        if (fIdx === 1) fIdx = 2;
+        else if (fIdx === 2) fIdx = 1;
+      }
+      ctx.scale(dir, 1);
+      ctx.drawImage(
+        attackSheet.img,
+        fIdx * attackSheet.frameW, 0, attackSheet.frameW, attackSheet.frameH,
+        -spriteSize / 2, -spriteSize + 4, spriteSize, spriteSize
+      );
+    } else if (isDefendingPose) {
+      ctx.scale(dir, 1);
+      ctx.drawImage(defendSprite, -spriteSize / 2, -spriteSize + 4, spriteSize, spriteSize);
+    } else if (walkSheet) {
       const normPhase = (((u.walkPhase || 0) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
       const frameIdx = Math.floor((normPhase / (Math.PI * 2)) * walkSheet.frames) % walkSheet.frames;
       ctx.scale(dir, 1);
@@ -748,18 +777,18 @@ function drawStandingBody(ctx, u, g, scale, isSelected, isHovered, isTargeted, t
         frameIdx * walkSheet.frameW, 0, walkSheet.frameW, walkSheet.frameH,
         -spriteSize / 2, -spriteSize + 4, spriteSize, spriteSize
       );
-    } else {
+    } else if (sprite) {
       const breatheY = u.animState === 'idle' ? 1 + Math.sin(time * 2.4 + idSeed) * 0.015 : 1;
       ctx.scale(dir, breatheY);
       ctx.drawImage(sprite, -spriteSize / 2, -spriteSize + 4, spriteSize, spriteSize);
     }
     ctx.filter = 'none';
 
-    if (u.shieldRaiseTimer > 0 || u.shieldSlamTimer > 0) {
+    if (u.shieldSlamTimer > 0 || u.animState === 'block' || (u.animState === 'move' && u.isGuarding)) {
       ctx.strokeStyle = u.shieldSlamTimer > 0 ? '#fff2a6' : '#cfe6ff';
       ctx.lineWidth = u.shieldSlamTimer > 0 ? 3 : 2;
       ctx.beginPath();
-      ctx.arc(14 * scale, -22 * scale, 18 * scale, -0.7, 0.7);
+      ctx.arc(16 * scale, -24 * scale, 16 * scale, -0.55, 0.55);
       ctx.stroke();
     }
     if (u.rootedTimer > 0) {
@@ -1231,6 +1260,11 @@ export function renderLudusCourtyard(canvas, gladiators, selectedId, time = 0) {
     let facing = idx < alive.length / 2 ? 0 : Math.PI;
     let animState = 'idle';
     let walkPhase = 0;
+    let animTimer = 0;
+    let animMaxTimer = 0.46;
+    let strikeHand = idx % 2;
+    let isGuarding = false;
+    let shieldRaiseTimer = 0;
 
     if (!injured) {
       const cycle = (time + idx * 2.1) % 7.0;
@@ -1244,7 +1278,13 @@ export function renderLudusCourtyard(canvas, gladiators, selectedId, time = 0) {
       } else if (cycle < 3.5) {
         gx = baseX + patrolDist * 0.5;
         facing = 0;
-        animState = Math.sin(time * 3 + idx) > 0.88 ? 'strike' : 'idle';
+        if (cycle >= 2.4 && cycle < 2.86) {
+          animState = 'strike';
+          animTimer = 2.86 - cycle;
+          animMaxTimer = 0.46;
+        } else {
+          animState = 'idle';
+        }
       } else if (cycle < 5.7) {
         const p = (cycle - 3.5) / 2.2;
         gx = baseX + patrolDist * 0.5 - p * patrolDist;
@@ -1254,7 +1294,13 @@ export function renderLudusCourtyard(canvas, gladiators, selectedId, time = 0) {
       } else {
         gx = baseX - patrolDist * 0.5;
         facing = Math.PI;
-        animState = 'idle';
+        if (cycle >= 6.0 && cycle < 6.65) {
+          animState = 'block';
+          isGuarding = true;
+          shieldRaiseTimer = 0.2;
+        } else {
+          animState = 'idle';
+        }
       }
 
       if (animState === 'move') {
@@ -1288,9 +1334,13 @@ export function renderLudusCourtyard(canvas, gladiators, selectedId, time = 0) {
       maxStamina: g.maxStamina,
       state: 'alive',
       animState,
+      animTimer,
+      animMaxTimer,
+      strikeHand,
       walkPhase,
       flashTimer: 0,
-      shieldRaiseTimer: 0,
+      shieldRaiseTimer,
+      isGuarding,
       rootedTimer: 0,
       order: null,
     };
