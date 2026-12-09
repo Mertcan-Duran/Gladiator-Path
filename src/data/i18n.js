@@ -1,6 +1,7 @@
 /**
  * Bilingual localization (English 'en' & Turkish 'tr') for LUDUS SANGUINIS.
  */
+import { TRAITS } from './traits.js';
 
 const LANG_KEY = 'ludus_sanguinis_lang';
 
@@ -83,6 +84,23 @@ const STRINGS = {
     tabArmory: 'Gear & Armory ({count})',
     tabBonds: 'Bonds & Chronicle',
     tabFallen: 'Fallen ({count})',
+    tabGeneral: 'Ludus Overview',
+    ludusHouseTitle: 'House Overview',
+    schoolStatus: 'School Status',
+    drillsLeftLabel: 'Drills Ready',
+    avgMoraleLabel: 'Avg Morale',
+    avgLoyaltyLabel: 'Avg Loyalty',
+    dailyFoodCostLabel: 'Daily Upkeep',
+    perDayUnit: '{count} Food/day',
+    obedienceRateLabel: 'Obedience Rate',
+    readinessAlerts: 'Readiness & Care',
+    allFightersFit: 'All gladiators are healthy and rested.',
+    injuredWarnLine: '{name}: Injured ({count})',
+    tiredWarnLine: '{name}: High Fatigue ({val}%)',
+    schoolBondsTitle: 'Notable Squad Bonds',
+    allBondsNeutral: 'No strong friendships or rivalries yet. Spar or fight together to forge bonds.',
+    squadGearTitle: 'Equipped Squad Gear',
+    equipBtnShort: 'Equip',
     attr_str: 'Strength (STR)',
     attr_agi: 'Agility (AGI)',
     attr_end: 'Endurance (END)',
@@ -357,6 +375,23 @@ const STRINGS = {
     tabArmory: 'Teçhizat ve Cephanelik ({count})',
     tabBonds: 'Bağlar ve Günlük',
     tabFallen: 'Şehitler ({count})',
+    tabGeneral: 'Ludus Genel',
+    ludusHouseTitle: 'Okul Genel Durumu',
+    schoolStatus: 'Okul İstatistikleri',
+    drillsLeftLabel: 'Kalan Talim',
+    avgMoraleLabel: 'Ort. Moral',
+    avgLoyaltyLabel: 'Ort. Sadakat',
+    dailyFoodCostLabel: 'Günlük Gider',
+    perDayUnit: '{count} Erzak/gün',
+    obedienceRateLabel: 'İtaat Oranı',
+    readinessAlerts: 'Hazırlık ve Bakım',
+    allFightersFit: 'Tüm gladyatörler sağlıklı ve dinç.',
+    injuredWarnLine: '{name}: Yaralı ({count})',
+    tiredWarnLine: '{name}: Yüksek Yorgunluk (%{val})',
+    schoolBondsTitle: 'Öne Çıkan Takım Bağları',
+    allBondsNeutral: 'Henüz belirgin bir dostluk veya rekabet yok. Birlikte idman yapın ya da savaşın.',
+    squadGearTitle: 'Takım Teçhizatı',
+    equipBtnShort: 'Kuşandır',
     attr_str: 'Güç (STR)',
     attr_agi: 'Çeviklik (AGI)',
     attr_end: 'Dayanıklılık (END)',
@@ -1130,6 +1165,29 @@ const TOOLTIPS = {
 };
 
 export function getTooltip(key) {
+  if (key && key.startsWith('trait_')) {
+    const tid = key.slice(6);
+    const tr = TRAITS[tid];
+    if (!tr) return null;
+    const tLoc = getTraitLoc(tr);
+    const parts = [];
+    if (tr.obedienceBase) {
+      parts.push(`${currentLang === 'tr' ? 'Genel İtaat' : 'Base Obedience'} ${tr.obedienceBase > 0 ? '+' : ''}${tr.obedienceBase}%`);
+    }
+    const cmdEntries = Object.entries(tr.cmdMods || {})
+      .filter(([, v]) => Math.abs(v) >= 8)
+      .map(([cmdId, v]) => `${getCommandLabelForTip(cmdId)} ${v > 0 ? '+' : ''}${v}%`);
+    if (cmdEntries.length) parts.push(cmdEntries.join(', '));
+    return {
+      title: tLoc.name,
+      body: `${tLoc.shortDesc}${parts.length ? `<div style="margin-top:5px;color:#f2c96d;font-size:0.74rem">${parts.join(' · ')}</div>` : ''}`,
+    };
+  }
   const dict = TOOLTIPS[currentLang] || TOOLTIPS.en;
   return dict[key] || TOOLTIPS.en[key] || null;
+}
+
+function getCommandLabelForTip(cmdId) {
+  const dict = STRINGS[currentLang] || STRINGS.en;
+  return (dict[`cmd_${cmdId}`] || cmdId).replace('!', '');
 }

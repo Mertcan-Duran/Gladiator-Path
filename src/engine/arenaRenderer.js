@@ -520,80 +520,135 @@ function drawSpeechBubble(ctx, u) {
 }
 
 /**
- * Renders the 2.5D Ludus Courtyard backdrop with your living squad idling/training.
- * Returns hitboxes [{ id, x, y, r }] so clicking a fighter in the courtyard selects them!
+ * Renders the full-screen 2.5D Ludus Courtyard backdrop with your living squad idling/training.
+ * Returns hitboxes [{ id, x, y, r }] in canvas pixel coordinates so clicking a fighter selects/trains them.
  */
 export function renderLudusCourtyard(canvas, gladiators, selectedId, time = 0) {
   if (!canvas) return [];
-  const W = 720;
-  const H = 300;
+  const W = Math.max(720, canvas.clientWidth || 1200);
+  const H = Math.max(360, canvas.clientHeight || 680);
+  if (canvas.width !== W || canvas.height !== H) {
+    canvas.width = W;
+    canvas.height = H;
+  }
+
   const ctx = canvas.getContext('2d');
   ctx.clearRect(0, 0, W, H);
 
-  // Stone wall & colonnade
+  // Stone courtyard ground & dusk colonnade gradient
   const sky = ctx.createLinearGradient(0, 0, 0, H);
-  sky.addColorStop(0, '#1c1411');
-  sky.addColorStop(0.38, '#2d201a');
-  sky.addColorStop(1, '#1a120d');
+  sky.addColorStop(0, '#17100d');
+  sky.addColorStop(0.28, '#291d17');
+  sky.addColorStop(0.65, '#1d1410');
+  sky.addColorStop(1, '#120c09');
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, W, H);
 
-  // Terracotta roof eaves & Roman pillars
-  ctx.fillStyle = '#5c261d';
-  ctx.fillRect(0, 0, W, 24);
-  ctx.fillStyle = '#3d2e23';
-  ctx.fillRect(0, 24, W, 56);
-
-  for (let px = 45; px < W; px += 125) {
-    ctx.fillStyle = '#4a382b';
-    ctx.fillRect(px - 10, 24, 20, 92);
-    ctx.fillStyle = '#6b533e';
-    ctx.fillRect(px - 13, 24, 26, 7);
-    ctx.fillRect(px - 13, 110, 26, 7);
+  // Subtle stone paving lines across courtyard floor
+  ctx.strokeStyle = 'rgba(255, 220, 175, 0.035)';
+  ctx.lineWidth = 1;
+  for (let y = 140; y < H; y += 44) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(W, y);
+    ctx.stroke();
   }
 
-  // Courtyard sand pit
-  const sand = ctx.createRadialGradient(W / 2, 195, 40, W / 2, 195, 340);
-  sand.addColorStop(0, '#b38b55');
-  sand.addColorStop(1, '#5e4124');
+  // Terracotta roof eaves & Roman portico colonnade along the top
+  ctx.fillStyle = '#5c261d';
+  ctx.fillRect(0, 0, W, 28);
+  ctx.fillStyle = '#382a20';
+  ctx.fillRect(0, 28, W, 72);
+  ctx.fillStyle = '#18110e';
+  ctx.fillRect(0, 100, W, 38);
+
+  const pillarStep = Math.max(120, Math.round(W / 9));
+  for (let px = 55; px < W; px += pillarStep) {
+    ctx.fillStyle = '#4a382b';
+    ctx.fillRect(px - 11, 28, 22, 112);
+    ctx.fillStyle = '#6b533e';
+    ctx.fillRect(px - 15, 28, 30, 8);
+    ctx.fillRect(px - 15, 132, 30, 8);
+
+    // Swaying crimson Ludus banners on every second pillar
+    if (Math.floor(px / pillarStep) % 2 === 1) {
+      const sway = Math.sin(time * 2 + px) * 2;
+      ctx.fillStyle = '#7d1a1a';
+      ctx.beginPath();
+      ctx.moveTo(px - 8, 42);
+      ctx.lineTo(px + 8, 42);
+      ctx.lineTo(px + 8 + sway, 84);
+      ctx.lineTo(px + sway, 76);
+      ctx.lineTo(px - 8 + sway, 84);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#d8a74a';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+  }
+
+  // Center the open sand pit in the unobstructed left-center stage (away from right 390px overlay & bottom cards)
+  const wideLayout = W > 980;
+  const pitCx = wideLayout ? (W - 400) * 0.52 : W * 0.5;
+  const pitCy = wideLayout ? H * 0.48 : H * 0.56;
+  const pitRx = wideLayout ? Math.min(420, Math.max(250, (W - 440) * 0.44)) : Math.min(340, W * 0.44);
+  const pitRy = wideLayout ? Math.min(185, Math.max(115, H * 0.25)) : Math.min(110, H * 0.28);
+
+  // Stone pit curb
   ctx.beginPath();
-  ctx.ellipse(W / 2, 200, 330, 88, 0, 0, Math.PI * 2);
-  ctx.fillStyle = sand;
+  ctx.ellipse(pitCx, pitCy + 4, pitRx + 10, pitRy + 8, 0, 0, Math.PI * 2);
+  ctx.fillStyle = '#36271d';
   ctx.fill();
   ctx.strokeStyle = '#6e5237';
   ctx.lineWidth = 4;
   ctx.stroke();
 
-  // Two wooden palus training posts & flickering braziers
-  [125, 595].forEach((tx, idx) => {
-    // Brazier glow
-    const flicker = 0.75 + Math.sin(time * 7 + idx * 2) * 0.25;
-    const glow = ctx.createRadialGradient(tx, 108, 4, tx, 108, 42 * flicker);
+  // Warm courtyard sand pit
+  const sand = ctx.createRadialGradient(pitCx - 40, pitCy - 25, 30, pitCx, pitCy, pitRx + 20);
+  sand.addColorStop(0, '#c29960');
+  sand.addColorStop(0.65, '#8c6539');
+  sand.addColorStop(1, '#583b1f');
+  ctx.beginPath();
+  ctx.ellipse(pitCx, pitCy, pitRx, pitRy, 0, 0, Math.PI * 2);
+  ctx.fillStyle = sand;
+  ctx.fill();
+
+  // Two flickering wall braziers flanking the pit
+  [pitCx - pitRx * 0.72, pitCx + pitRx * 0.72].forEach((tx, idx) => {
+    const by = Math.max(145, pitCy - pitRy - 14);
+    const flicker = 0.78 + Math.sin(time * 7 + idx * 2) * 0.22;
+    const glow = ctx.createRadialGradient(tx, by, 4, tx, by, 54 * flicker);
     glow.addColorStop(0, 'rgba(255, 165, 60, 0.55)');
     glow.addColorStop(1, 'rgba(255, 100, 20, 0)');
     ctx.fillStyle = glow;
     ctx.beginPath();
-    ctx.arc(tx, 108, 42, 0, Math.PI * 2);
+    ctx.arc(tx, by, 54, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#2b221c';
-    ctx.fillRect(tx - 6, 112, 12, 18);
+    ctx.fillRect(tx - 7, by + 4, 14, 20);
     ctx.fillStyle = '#ff9d3b';
     ctx.beginPath();
-    ctx.arc(tx, 109, 5 * flicker, 0, Math.PI * 2);
+    ctx.arc(tx, by, 5.5 * flicker, 0, Math.PI * 2);
     ctx.fill();
   });
 
-  // Wooden Palus Dummy
+  // Wooden Palus training post inside the pit
+  const dummyX = pitCx;
+  const dummyY = pitCy - pitRy * 0.45;
   ctx.fillStyle = '#5c3c22';
-  ctx.fillRect(354, 130, 12, 48);
-  ctx.fillRect(342, 142, 36, 8);
+  ctx.fillRect(dummyX - 6, dummyY, 12, 52);
+  ctx.fillRect(dummyX - 18, dummyY + 12, 36, 8);
 
-  // Draw your living gladiators in the courtyard
+  // Draw living gladiators spread across the sand pit
   const hitboxes = [];
   const alive = gladiators.filter((g) => g.alive);
   alive.forEach((g, idx) => {
-    const cx = 145 + (idx / Math.max(1, alive.length - 1 || 1)) * 430;
-    const cy = 205 + (idx % 2 === 0 ? -16 : 18);
+    const span = pitRx * 1.25;
+    const cx = alive.length === 1
+      ? pitCx
+      : (pitCx - span / 2) + (idx / Math.max(1, alive.length - 1)) * span;
+    const cy = pitCy + (idx % 2 === 0 ? -pitRy * 0.12 : pitRy * 0.22);
     const bob = Math.sin(time * 2.5 + idx) * 1.5;
     const fakeUnit = {
       id: g.id,
@@ -615,7 +670,7 @@ export function renderLudusCourtyard(canvas, gladiators, selectedId, time = 0) {
       order: null,
     };
     drawGladiator25D(ctx, fakeUnit, { isSelected: g.id === selectedId, time });
-    hitboxes.push({ id: g.id, x: cx, y: cy, r: 30 });
+    hitboxes.push({ id: g.id, x: cx, y: cy, r: 34 });
   });
 
   return hitboxes;

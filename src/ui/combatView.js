@@ -97,7 +97,7 @@ export function renderCombatView(root, state, node, actions) {
                       <input type="checkbox" class="deploy-chk" value="${g.id}" ${checked ? 'checked' : ''} />
                       <span>
                         <strong>${g.name}</strong> <span class="muted" style="font-size:0.75rem">(${g.weapon.classLabel})</span>
-                        <div class="muted" style="font-size:0.72rem">${g.traits.map((tid) => getTraitLoc(TRAITS[tid]).name).join(' / ')}</div>
+                        <div class="muted" style="font-size:0.72rem">${g.traits.map((tid) => `<span data-tip="trait_${tid}">${getTraitLoc(TRAITS[tid]).name}</span>`).join(' / ')}</div>
                       </span>
                     </span>
                     <span style="text-align:right;font-size:0.76rem">
@@ -118,7 +118,7 @@ export function renderCombatView(root, state, node, actions) {
                   <div>
                     <strong class="${e.isBoss ? 'gold-text' : 'crimson-text'}">${e.isBoss ? '👑 ' : ''}${e.name}</strong>
                     <span class="muted" style="font-size:0.74rem">(${e.weapon.classLabel})</span>
-                    <div class="muted" style="font-size:0.72rem">${e.traits.map((tid) => getTraitLoc(TRAITS[tid]).name).join(' / ')} · ${e.armor.armorClass.toUpperCase()}</div>
+                    <div class="muted" style="font-size:0.72rem">${e.traits.map((tid) => `<span data-tip="trait_${tid}">${getTraitLoc(TRAITS[tid]).name}</span>`).join(' / ')} · ${e.armor.armorClass.toUpperCase()}</div>
                   </div>
                   <span style="font-size:0.76rem">${e.maxHp} HP</span>
                 </div>

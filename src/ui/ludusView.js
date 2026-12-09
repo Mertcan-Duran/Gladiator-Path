@@ -1,5 +1,7 @@
 /**
- * Ludus Courtyard & Gladiator School Management Screen (EN/TR localized).
+ * Full-Screen 2.5D Ludus Courtyard Stage with floating Squad Cards (bottom-left)
+ * and General Ludus Overview Panel (right). Individual training & stats open in a
+ * focused Quick Training Modal from each fighter's card or by clicking them on the sand.
  */
 import { TRAITS } from '../data/traits.js';
 import { RARITIES, formatItemStats } from '../data/equipment.js';
@@ -30,7 +32,17 @@ import { audio } from '../engine/audio.js';
 
 let animHandle = null;
 let selectedGladiatorId = null;
-let activeTab = 'overview';
+let activeTab = 'general'; // 'general' | 'armory' | 'fallen'
+
+const DRILL_PREVIEWS = {
+  strength: { str: 1, exp: 1 },
+  endurance: { end: 1 },
+  weapon: { str: 1, agi: 1, exp: 2, randomEither: ['str', 'agi'] },
+  defense: { def: 1, dis: 1 },
+  agility: { agi: 1, int: 1 },
+  tactics: { int: 1, dis: 1 },
+  sparring: { exp: 2 },
+};
 
 export function destroyLudusView() {
   if (animHandle) {
@@ -49,21 +61,20 @@ export function renderLudusView(root, state, actions) {
   if (!selectedGladiatorId || !alive.some((g) => g.id === selectedGladiatorId)) {
     selectedGladiatorId = alive[0].id;
   }
-  const g = alive.find((x) => x.id === selectedGladiatorId);
-  const derived = computeDerivedStats(g);
-  const alreadyTrained = !!state.trainedThisStop[g.id];
+  if (!['general', 'armory', 'fallen'].includes(activeTab)) {
+    activeTab = 'general';
+  }
 
   root.innerHTML = `
-    <div class="ludus-layout">
-      <div>
-        <div class="courtyard-wrap">
-          <canvas id="courtyard-canvas" class="courtyard-canvas" width="720" height="300"></canvas>
-          <div class="courtyard-overlay">
-            <span class="courtyard-tag">${t('courtyardTag')}</span>
-            <button class="btn btn-primary" id="btn-open-map">${t('marchToMap')}</button>
-          </div>
-        </div>
+    <div class="ludus-stage">
+      <canvas id="courtyard-canvas" class="courtyard-canvas"></canvas>
 
+      <div class="ludus-top-overlay">
+        <span class="courtyard-tag">${t('courtyardTag')}</span>
+        <button class="btn btn-primary" id="btn-open-map">${t('marchToMap')}</button>
+      </div>
+
+      <div class="ludus-roster-overlay">
         <div class="roster-strip">
           ${alive.map((gl) => {
             const hpPct = Math.round((gl.hp / gl.maxHp) * 100);
@@ -71,7 +82,7 @@ export function renderLudusView(root, state, actions) {
             const fatPct = Math.round(gl.fatigue);
             const glTrained = !!state.trainedThisStop[gl.id];
             return `
-              <div class="roster-card ${gl.id === g.id ? 'selected' : ''}" data-gid="${gl.id}">
+              <div class="roster-card ${gl.id === selectedGladiatorId ? 'selected' : ''}" data-gid="${gl.id}">
                 <div class="roster-card-head">
                   <span class="roster-name">${gl.name}</span>
                   <span class="muted" style="font-size:0.72rem">${gl.weapon.classLabel}</span>
@@ -80,7 +91,7 @@ export function renderLudusView(root, state, actions) {
                   ${gl.traits.map((tid) => {
                     const tr = TRAITS[tid];
                     const tLoc = getTraitLoc(tr);
-                    return `<span class="trait-pill" style="color:${tr?.color || '#ccc'};font-size:0.66rem;padding:1px 5px">${tLoc.name}</span>`;
+                    return `<span class="trait-pill" data-tip="trait_${tid}" style="color:${tr?.color || '#ccc'};font-size:0.66rem;padding:1px 5px">${tLoc.name}</span>`;
                   }).join('')}
                 </div>
                 <div class="mini-bar-row" data-tip="tip_hp">
@@ -109,32 +120,20 @@ export function renderLudusView(root, state, actions) {
         </div>
       </div>
 
-      <div class="panel panel-bronze inspector-panel">
-        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap">
-          <div>
-            <h2 style="font-size:1.2rem">${g.name} <span class="muted" style="font-size:0.85rem">${g.epithet}</span></h2>
-            <div class="muted" style="font-size:0.82rem;margin-top:2px">
-              ${t('originLabel')}: <strong>${g.origin}</strong> · <span data-tip="tip_style">${t('styleLabel')}: <strong class="gold-text">${getStyleLabel(derived.style)}</strong></span> · ${t('battlesLabel')}: ${g.battles} · ${t('killsLabel')}: ${g.kills}
-            </div>
-          </div>
-          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end">
-            <span class="badge badge-gold" data-tip="tip_loyalty">${t('loyaltyBadge', { val: Math.round(g.loyalty) })}</span>
-            <button class="btn btn-sm" id="btn-bath-wine" ${(state.resources.gold < 20 || (g.hp >= g.maxHp && g.fatigue <= 0)) ? 'disabled' : ''}>${t('bathWineBtn')}</button>
-            ${(g.injuries.length || g.traumas.length)
-              ? `<button class="btn btn-sm btn-primary" id="btn-surgeon" ${state.resources.gold < 35 ? 'disabled' : ''}>${t('surgeonBtn')}</button>`
-              : ''}
-          </div>
+      <aside class="panel panel-bronze inspector-panel ludus-general-overlay">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+          <h2 style="font-size:1.1rem">${t('ludusHouseTitle')}</h2>
+          <span class="badge badge-gold">${t(`origin_${state.origin}_name`)}</span>
         </div>
 
         <div class="tab-bar">
-          <button class="tab-btn ${activeTab === 'overview' ? 'active' : ''}" data-tab="overview">${t('tabOverview')}</button>
+          <button class="tab-btn ${activeTab === 'general' ? 'active' : ''}" data-tab="general">${t('tabGeneral')}</button>
           <button class="tab-btn ${activeTab === 'armory' ? 'active' : ''}" data-tab="armory">${t('tabArmory', { count: state.armory.length })}</button>
-          <button class="tab-btn ${activeTab === 'bonds' ? 'active' : ''}" data-tab="bonds">${t('tabBonds')}</button>
           <button class="tab-btn ${activeTab === 'fallen' ? 'active' : ''}" data-tab="fallen">${t('tabFallen', { count: state.fallen.length })}</button>
         </div>
 
         <div id="ludus-tab-content"></div>
-      </div>
+      </aside>
     </div>
   `;
 
@@ -185,34 +184,9 @@ export function renderLudusView(root, state, actions) {
     });
   });
 
-  root.querySelector('#btn-bath-wine')?.addEventListener('click', () => {
-    if (state.resources.gold < 20 || (g.hp >= g.maxHp && g.fatigue <= 0)) return;
-    audio.playClick();
-    state.resources.gold -= 20;
-    g.hp = Math.min(g.maxHp, g.hp + 35);
-    g.fatigue = Math.max(0, g.fatigue - 20);
-    g.morale = Math.min(100, g.morale + 6);
-    actions.toast(t('bathWineToast', { name: g.name }));
-    actions.saveAndRefresh();
-    renderLudusView(root, state, actions);
-  });
-
-  root.querySelector('#btn-surgeon')?.addEventListener('click', () => {
-    if (state.resources.gold < 35 || (!g.injuries.length && !g.traumas.length)) return;
-    audio.playClick();
-    state.resources.gold -= 35;
-    if (g.injuries.length) g.injuries.shift();
-    else if (g.traumas.length) g.traumas.shift();
-    g.hp = Math.min(g.maxHp, g.hp + 20);
-    actions.toast(t('surgeonToast', { name: g.name }));
-    actions.saveAndRefresh();
-    renderLudusView(root, state, actions);
-  });
-
   const tabBody = root.querySelector('#ludus-tab-content');
-  if (activeTab === 'overview') renderOverviewTab(tabBody, g, derived, alive, alreadyTrained, state, actions, root);
-  else if (activeTab === 'armory') renderArmoryTab(tabBody, g, state, actions, root);
-  else if (activeTab === 'bonds') renderBondsTab(tabBody, g, alive);
+  if (activeTab === 'general') renderGeneralTab(tabBody, alive, state, actions, root);
+  else if (activeTab === 'armory') renderGeneralArmoryTab(tabBody, alive, state, actions, root);
   else renderFallenTab(tabBody, state);
 
   const canvas = root.querySelector('#courtyard-canvas');
@@ -226,15 +200,14 @@ export function renderLudusView(root, state, actions) {
 
   canvas?.addEventListener('click', (ev) => {
     const rect = canvas.getBoundingClientRect();
-    const lx = ((ev.clientX - rect.left) / rect.width) * 720;
-    const ly = ((ev.clientY - rect.top) / rect.height) * 300;
+    const lx = ((ev.clientX - rect.left) / rect.width) * canvas.width;
+    const ly = ((ev.clientY - rect.top) / rect.height) * canvas.height;
     const hit = hitboxes.find((h) => Math.hypot(h.x - lx, h.y - ly) <= h.r);
     if (hit) {
       audio.playClick();
-      const wasSelected = selectedGladiatorId === hit.id;
       selectedGladiatorId = hit.id;
       const target = alive.find((x) => x.id === hit.id);
-      if (wasSelected && target && !state.trainedThisStop[target.id]) {
+      if (target) {
         openQuickTrainModal(target, alive, state, actions, root);
       } else {
         renderLudusView(root, state, actions);
@@ -243,15 +216,190 @@ export function renderLudusView(root, state, actions) {
   });
 }
 
-const DRILL_PREVIEWS = {
-  strength: { str: 1, exp: 1 },
-  endurance: { end: 1 },
-  weapon: { str: 1, agi: 1, exp: 2, randomEither: ['str', 'agi'] },
-  defense: { def: 1, dis: 1 },
-  agility: { agi: 1, int: 1 },
-  tactics: { int: 1, dis: 1 },
-  sparring: { exp: 2 },
-};
+function renderGeneralTab(container, alive, state, actions, root) {
+  const drillsReady = alive.filter((g) => !state.trainedThisStop[g.id]).length;
+  const avgMorale = Math.round(alive.reduce((s, g) => s + g.morale, 0) / alive.length);
+  const avgLoyalty = Math.round(alive.reduce((s, g) => s + g.loyalty, 0) / alive.length);
+  const ordersGiven = state.stats?.ordersGiven || 0;
+  const obeyRate = ordersGiven > 0
+    ? `${Math.round(((state.stats.ordersObeyed || 0) / ordersGiven) * 100)}%`
+    : '—';
+
+  const alerts = [];
+  alive.forEach((g) => {
+    if (g.injuries.length) {
+      alerts.push(`<div class="log-entry defy">${t('injuredWarnLine', { name: g.name, count: g.injuries.length })}</div>`);
+    }
+    if (g.fatigue >= 50) {
+      alerts.push(`<div class="log-entry crowd">${t('tiredWarnLine', { name: g.name, val: Math.round(g.fatigue) })}</div>`);
+    }
+  });
+
+  // Notable bonds across the whole school
+  const bonds = [];
+  for (let i = 0; i < alive.length; i++) {
+    for (let j = i + 1; j < alive.length; j++) {
+      const a = alive[i];
+      const b = alive[j];
+      const score = a.relationships[b.id] ?? 0;
+      if (Math.abs(score) >= 20) {
+        const info = getRelLoc(getRelationshipInfo(score));
+        bonds.push({ a: a.name, b: b.name, score, info });
+      }
+    }
+  }
+
+  container.innerHTML = `
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <div>
+        <h4 style="font-size:0.84rem;margin-bottom:6px">${t('schoolStatus')}</h4>
+        <div class="panel" style="padding:10px;display:grid;grid-template-columns:1fr 1fr;gap:7px 10px;font-size:0.8rem">
+          <span>${t('drillsLeftLabel')}: <strong>${drillsReady}/${alive.length}</strong></span>
+          <span>${t('dailyFoodCostLabel')}: <strong>${t('perDayUnit', { count: alive.length })}</strong></span>
+          <span>${t('avgMoraleLabel')}: <strong>${avgMorale}%</strong></span>
+          <span>${t('avgLoyaltyLabel')}: <strong>${avgLoyalty}%</strong></span>
+          <span>${t('battlesWon')}: <strong>${state.stats?.battlesWon || 0}</strong></span>
+          <span>${t('totalKills')}: <strong>${state.stats?.kills || 0}</strong></span>
+          <span>${t('obedienceRateLabel')}: <strong>${obeyRate}</strong></span>
+          <span>${t('gloria')}: <strong>${state.resources.fame}</strong></span>
+        </div>
+      </div>
+
+      <button class="btn btn-gold" id="btn-squad-feast" ${(state.feastedThisStop || state.resources.food < 6) ? 'disabled' : ''}>
+        ${state.feastedThisStop ? t('feastDoneBtn') : t('feastBtn')}
+      </button>
+
+      <div>
+        <h4 style="font-size:0.84rem;margin-bottom:6px">${t('readinessAlerts')}</h4>
+        <div style="display:flex;flex-direction:column;gap:5px">
+          ${alerts.length ? alerts.join('') : `<div class="log-entry obey">${t('allFightersFit')}</div>`}
+        </div>
+      </div>
+
+      <div>
+        <h4 style="font-size:0.84rem;margin-bottom:6px">${t('schoolBondsTitle')}</h4>
+        <div style="display:flex;flex-direction:column;gap:5px">
+          ${bonds.length
+            ? bonds.map((bd) => `
+              <div class="panel" style="padding:7px 9px;display:flex;justify-content:space-between;align-items:center;font-size:0.78rem">
+                <span><strong>${bd.a}</strong> ↔ <strong>${bd.b}</strong></span>
+                <span style="color:${bd.info.color};font-weight:700">${bd.info.label} (${bd.score >= 0 ? '+' : ''}${bd.score})</span>
+              </div>
+            `).join('')
+            : `<p class="muted" style="font-size:0.78rem">${t('allBondsNeutral')}</p>`
+          }
+        </div>
+      </div>
+    </div>
+  `;
+
+  container.querySelector('#btn-squad-feast')?.addEventListener('click', () => {
+    if (state.feastedThisStop || state.resources.food < 6) return;
+    audio.playClick();
+    state.resources.food -= 6;
+    state.feastedThisStop = true;
+    state.gladiators.forEach((gl) => {
+      if (!gl.alive) return;
+      gl.hp = Math.min(gl.maxHp, gl.hp + Math.round(gl.maxHp * 0.2));
+      gl.morale = Math.min(100, gl.morale + 8);
+    });
+    actions.toast(t('feastToast'));
+    actions.saveAndRefresh();
+    renderLudusView(root, state, actions);
+  });
+}
+
+function renderGeneralArmoryTab(container, alive, state, actions, root) {
+  const renderPerks = (item) => getItemPerkLines(item)
+    .map((line) => `<div class="item-perk-line">${line}</div>`)
+    .join('');
+
+  container.innerHTML = `
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <div>
+        <h4 style="font-size:0.84rem;margin-bottom:6px">${t('squadGearTitle')}</h4>
+        <div style="display:flex;flex-direction:column;gap:6px">
+          ${alive.map((gl) => `
+            <div class="panel" style="padding:7px 9px;font-size:0.77rem">
+              <div style="display:flex;justify-content:space-between;margin-bottom:2px">
+                <strong class="gold-text">${gl.name}</strong>
+                <span class="muted">${gl.weapon.classLabel}</span>
+              </div>
+              <div>
+                <span style="color:${RARITIES[gl.weapon.rarity]?.color || '#eee'}">${getItemName(gl.weapon)}</span>
+                <span class="muted"> · </span>
+                <span style="color:${RARITIES[gl.armor.rarity]?.color || '#eee'}">${getItemName(gl.armor)}</span>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+
+      <div>
+        <h4 style="font-size:0.84rem;margin-bottom:6px">${t('armoryStash')}</h4>
+        ${state.armory.length === 0
+          ? `<p class="muted" style="font-size:0.8rem">${t('armoryEmpty')}</p>`
+          : `<div style="display:flex;flex-direction:column;gap:8px">
+              ${state.armory.map((item) => `
+                <div class="shop-card rarity-${item.rarity}">
+                  <div>
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:3px">
+                      <span class="muted" style="font-size:0.7rem">${item.slot.toUpperCase()}</span>
+                      ${renderRarityBadge(item.rarity)}
+                    </div>
+                    <strong style="color:${RARITIES[item.rarity]?.color || '#eee'};font-size:0.85rem">${getItemName(item)}</strong>
+                    <div style="font-size:0.74rem;margin-top:3px">${formatItemStats(item)}</div>
+                    ${renderPerks(item)}
+                  </div>
+                  <div style="display:flex;gap:6px;align-items:center;margin-top:4px">
+                    <select class="armory-target-sel" data-iid="${item.id}" style="flex:1;background:#140e0c;color:#ede3cf;border:1px solid #4a3727;padding:4px;font-size:0.74rem;border-radius:3px">
+                      ${alive.map((gl) => `<option value="${gl.id}" ${gl.id === selectedGladiatorId ? 'selected' : ''}>${gl.name}</option>`).join('')}
+                    </select>
+                    <button class="btn btn-sm btn-gold equip-item-btn" data-iid="${item.id}">${t('equipBtnShort')}</button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>`
+        }
+      </div>
+    </div>
+  `;
+
+  container.querySelectorAll('.equip-item-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const iid = btn.dataset.iid;
+      const item = state.armory.find((i) => i.id === iid);
+      const selEl = container.querySelector(`.armory-target-sel[data-iid="${iid}"]`);
+      const target = alive.find((x) => x.id === selEl?.value) || alive[0];
+      if (!item || !target) return;
+      audio.playClick();
+      equipItemOnGladiator(target, item, state.armory);
+      actions.toast(t('equippedToast', { name: target.name, item: getItemName(item) }));
+      actions.saveAndRefresh();
+      renderLudusView(root, state, actions);
+    });
+  });
+}
+
+function renderFallenTab(container, state) {
+  if (!state.fallen.length) {
+    container.innerHTML = `<p class="muted" style="font-size:0.84rem">${t('noFallen')}</p>`;
+    return;
+  }
+  container.innerHTML = `
+    <div style="display:flex;flex-direction:column;gap:8px">
+      ${state.fallen.map((f) => `
+        <div class="panel" style="padding:10px;border-left:3px solid var(--crimson)">
+          <div style="display:flex;justify-content:space-between">
+            <strong style="color:var(--parchment)">💀 ${f.name} ${f.epithet}</strong>
+            <span class="muted" style="font-size:0.75rem">${t('dayDied', { day: f.dayDied })}</span>
+          </div>
+          <div class="muted" style="font-size:0.78rem;margin-top:3px">${t('fallenLine', { cause: f.cause, battles: f.battles, kills: f.kills })}</div>
+        </div>
+      `).join('')}
+    </div>
+  `;
+}
 
 function wireDrillHoverPreviews(scopeEl, g, derived) {
   const baseDerivedText = {
@@ -339,11 +487,16 @@ function openQuickTrainModal(g, alive, state, actions, root) {
   actions.showModal(`
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
       <div>
-        <h2>${t('trainModalTitle', { name: g.name })}</h2>
-        <div class="muted" style="font-size:0.82rem">${g.weapon.classLabel} · <strong class="gold-text">${getStyleLabel(derived.style)}</strong> · HP ${Math.round(g.hp)}/${g.maxHp} · ${t('ftgShort')} ${Math.round(g.fatigue)}% · MOR ${Math.round(g.morale)}%</div>
+        <h2>${t('trainModalTitle', { name: g.name })} <span class="muted" style="font-size:0.8rem">${g.epithet}</span></h2>
+        <div class="muted" style="font-size:0.82rem">
+          ${g.weapon.classLabel} · <span data-tip="tip_style"><strong class="gold-text">${getStyleLabel(derived.style)}</strong></span> · <span data-tip="tip_loyalty">${t('loyaltyBadge', { val: Math.round(g.loyalty) })}</span> · HP ${Math.round(g.hp)}/${g.maxHp} · ${t('ftgShort')} ${Math.round(g.fatigue)}% · MOR ${Math.round(g.morale)}%
+        </div>
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap">
         <button class="btn btn-sm" id="modal-bath-btn" ${(state.resources.gold < 20 || (g.hp >= g.maxHp && g.fatigue <= 0)) ? 'disabled' : ''}>${t('bathWineBtn')}</button>
+        ${(g.injuries.length || g.traumas.length)
+          ? `<button class="btn btn-sm btn-primary" id="modal-surgeon-btn" ${state.resources.gold < 35 ? 'disabled' : ''}>${t('surgeonBtn')}</button>`
+          : ''}
         <button class="btn btn-sm" id="modal-rest-btn" ${alreadyTrained ? 'disabled' : ''}>${t('restBtn')}</button>
       </div>
     </div>
@@ -352,9 +505,17 @@ function openQuickTrainModal(g, alive, state, actions, root) {
       ${g.traits.map((tid) => {
         const tr = TRAITS[tid];
         const tLoc = getTraitLoc(tr);
-        return `<span class="trait-pill" style="color:${tr.color}" title="${tLoc.shortDesc}">${tLoc.name}: ${tLoc.shortDesc}</span>`;
+        return `<span class="trait-pill" data-tip="trait_${tid}" style="color:${tr.color}">${tLoc.name}: ${tLoc.shortDesc}</span>`;
       }).join('')}
     </div>
+
+    ${(g.injuries.length || g.scars.length || g.traumas.length) ? `
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        ${g.injuries.map((i) => `<span class="badge badge-danger">🩸 ${getInjuryName(i)} (${i.days}d)</span>`).join('')}
+        ${g.traumas.map((tr) => `<span class="badge badge-warn">🧠 ${getTraumaName(tr)}</span>`).join('')}
+        ${g.scars.map((s) => `<span class="badge">⚡ ${t('scarPrefix', { name: getScarName(s) })}</span>`).join('')}
+      </div>
+    ` : ''}
 
     <div class="panel" style="padding:10px 12px">
       <div class="attr-grid" style="margin-bottom:8px">
@@ -371,6 +532,7 @@ function openQuickTrainModal(g, alive, state, actions, root) {
         <span data-tip="tip_blk">🛡️ BLK <strong data-derived="blockChance">${derived.blockChance}%</strong></span>
         <span data-tip="tip_crit">💥 CRIT <strong data-derived="critChance">${derived.critChance}%</strong></span>
         <span data-tip="tip_mov">🏃 MOV <strong data-derived="moveSpeed">${derived.moveSpeed}</strong></span>
+        <span class="muted" style="margin-left:auto">${getItemName(g.weapon)} · ${getItemName(g.armor)}</span>
       </div>
     </div>
 
@@ -421,6 +583,19 @@ function openQuickTrainModal(g, alive, state, actions, root) {
       openQuickTrainModal(g, alive, state, actions, root);
     });
 
+    box.querySelector('#modal-surgeon-btn')?.addEventListener('click', () => {
+      if (state.resources.gold < 35 || (!g.injuries.length && !g.traumas.length)) return;
+      audio.playClick();
+      state.resources.gold -= 35;
+      if (g.injuries.length) g.injuries.shift();
+      else if (g.traumas.length) g.traumas.shift();
+      g.hp = Math.min(g.maxHp, g.hp + 20);
+      actions.toast(t('surgeonToast', { name: g.name }));
+      actions.saveAndRefresh();
+      actions.closeModal();
+      openQuickTrainModal(g, alive, state, actions, root);
+    });
+
     box.querySelector('#modal-rest-btn')?.addEventListener('click', () => {
       if (state.trainedThisStop[g.id]) return;
       audio.playClick();
@@ -451,247 +626,4 @@ function openQuickTrainModal(g, alive, state, actions, root) {
 
     wireDrillHoverPreviews(box, g, derived);
   });
-}
-
-function renderOverviewTab(container, g, derived, alive, alreadyTrained, state, actions, root) {
-  const attrsList = [
-    ['str', t('attr_str'), g.attrs.str],
-    ['agi', t('attr_agi'), g.attrs.agi],
-    ['end', t('attr_end'), g.attrs.end],
-    ['def', t('attr_def'), g.attrs.def],
-    ['int', t('attr_int'), g.attrs.int],
-    ['dis', t('attr_dis'), g.attrs.dis],
-    ['agg', t('attr_agg'), g.attrs.agg],
-    ['exp', t('attr_exp'), g.attrs.exp],
-  ];
-
-  const partners = alive.filter((x) => x.id !== g.id);
-
-  container.innerHTML = `
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
-      ${g.traits.map((tid) => {
-        const tr = TRAITS[tid];
-        const tLoc = getTraitLoc(tr);
-        return `<span class="trait-pill" style="color:${tr.color}" title="${tLoc.shortDesc}">${tLoc.name}: ${tLoc.shortDesc}</span>`;
-      }).join('')}
-    </div>
-
-    ${(g.injuries.length || g.scars.length || g.traumas.length) ? `
-      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
-        ${g.injuries.map((i) => `<span class="badge badge-danger">🩸 ${getInjuryName(i)} (${i.days}d)</span>`).join('')}
-        ${g.traumas.map((tr) => `<span class="badge badge-warn">🧠 ${getTraumaName(tr)}</span>`).join('')}
-        ${g.scars.map((s) => `<span class="badge">⚡ ${t('scarPrefix', { name: getScarName(s) })}</span>`).join('')}
-      </div>
-    ` : ''}
-
-    <div class="attr-grid" style="margin-bottom:12px">
-      ${attrsList.map(([key, label, val]) => `
-        <div class="attr-row" data-attr="${key}" data-tip="tip_${key}">
-          <div class="attr-label"><span>${label}</span><strong>${val}</strong></div>
-          <div class="mini-bar-track"><div class="mini-bar-fill" style="width:${Math.min(100, val * 5)}%;background:linear-gradient(90deg,#8b5a22,#e3b554)"></div></div>
-        </div>
-      `).join('')}
-    </div>
-
-    <div class="panel" style="padding:8px 10px;margin-bottom:12px;font-size:0.8rem;display:flex;gap:14px;flex-wrap:wrap">
-      <span data-tip="tip_dmg">⚔️ DMG <strong data-derived="damage">${derived.damage}</strong></span>
-      <span data-tip="tip_spd">⚡ SPD <strong data-derived="attackSpeed">${derived.attackSpeed}/s</strong></span>
-      <span data-tip="tip_blk">🛡️ BLK <strong data-derived="blockChance">${derived.blockChance}%</strong></span>
-      <span data-tip="tip_crit">💥 CRIT <strong data-derived="critChance">${derived.critChance}%</strong></span>
-      <span data-tip="tip_mov">🏃 MOV <strong data-derived="moveSpeed">${derived.moveSpeed}</strong></span>
-    </div>
-
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;flex-wrap:wrap">
-      <h4 style="font-size:0.88rem">${t('trainingYard')} (${alreadyTrained ? t('drilledThisStop') : t('drillAvailable')})</h4>
-      <div style="display:flex;gap:6px;flex-wrap:wrap">
-        <button class="btn btn-sm btn-gold" id="btn-squad-feast" ${(state.feastedThisStop || state.resources.food < 6) ? 'disabled' : ''}>${state.feastedThisStop ? t('feastDoneBtn') : t('feastBtn')}</button>
-        <button class="btn btn-sm" id="btn-rest-glad" ${alreadyTrained ? 'disabled' : ''}>${t('restBtn')}</button>
-      </div>
-    </div>
-
-    <div class="drill-grid">
-      ${TRAINING_DRILLS.map((d) => {
-        const dl = getDrillLoc(d);
-        return `
-        <div class="drill-card" data-drill-card="${d.id}">
-          <div style="display:flex;justify-content:space-between;align-items:baseline">
-            <strong style="font-size:0.83rem;color:var(--parchment)">${dl.name}</strong>
-            <span class="muted" style="font-size:0.7rem">+${d.fatigueCost} ${t('ftgShort')}</span>
-          </div>
-          <div class="muted" style="font-size:0.75rem">${dl.desc}</div>
-          <div class="green-text" style="font-size:0.75rem;font-weight:600">${dl.effectText}</div>
-          ${d.requiresPartner && partners.length ? `
-            <select id="spar-partner-sel" style="background:#140e0c;color:#ede3cf;border:1px solid #4a3727;padding:3px;font-size:0.75rem;border-radius:3px">
-              ${partners.map((p) => `<option value="${p.id}">vs ${p.name}</option>`).join('')}
-            </select>
-          ` : ''}
-          <button class="btn btn-sm drill-exec-btn" data-drill="${d.id}" ${alreadyTrained || (d.requiresPartner && !partners.length) ? 'disabled' : ''}>
-            ${alreadyTrained ? t('doneToday') : (g.fatigue > 68 ? t('trainRisky') : t('trainBtn'))}
-          </button>
-        </div>
-      `;
-      }).join('')}
-    </div>
-  `;
-
-  container.querySelector('#btn-squad-feast')?.addEventListener('click', () => {
-    if (state.feastedThisStop || state.resources.food < 6) return;
-    audio.playClick();
-    state.resources.food -= 6;
-    state.feastedThisStop = true;
-    state.gladiators.forEach((gl) => {
-      if (!gl.alive) return;
-      gl.hp = Math.min(gl.maxHp, gl.hp + Math.round(gl.maxHp * 0.2));
-      gl.morale = Math.min(100, gl.morale + 8);
-    });
-    actions.toast(t('feastToast'));
-    actions.saveAndRefresh();
-    renderLudusView(root, state, actions);
-  });
-
-  container.querySelector('#btn-rest-glad')?.addEventListener('click', () => {
-    audio.playClick();
-    restGladiator(g);
-    state.trainedThisStop[g.id] = true;
-    actions.toast(t('restToast', { name: g.name }));
-    actions.saveAndRefresh();
-    renderLudusView(root, state, actions);
-  });
-
-  container.querySelectorAll('.drill-exec-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      audio.playClick();
-      const drillId = btn.dataset.drill;
-      const partnerId = container.querySelector('#spar-partner-sel')?.value;
-      const partner = alive.find((x) => x.id === partnerId) || null;
-      const res = applyTraining(g, drillId, partner);
-      if (res.ok) {
-        state.trainedThisStop[g.id] = true;
-        actions.toast(res.message);
-        actions.saveAndRefresh();
-        renderLudusView(root, state, actions);
-      }
-    });
-  });
-
-  wireDrillHoverPreviews(container, g, derived);
-}
-
-function renderArmoryTab(container, g, state, actions, root) {
-  const renderPerks = (item) => getItemPerkLines(item)
-    .map((line) => `<div class="item-perk-line">${line}</div>`)
-    .join('');
-
-  container.innerHTML = `
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px">
-      <div class="shop-card rarity-${g.weapon.rarity}">
-        <div>
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:3px">
-            <span class="muted" style="font-size:0.7rem">${t('equippedWeapon', { cls: g.weapon.classLabel })}</span>
-            ${renderRarityBadge(g.weapon.rarity)}
-          </div>
-          <strong style="color:${RARITIES[g.weapon.rarity]?.color || '#eee'}">${getItemName(g.weapon)}</strong>
-          <div style="font-size:0.77rem;margin-top:4px">${formatItemStats(g.weapon)}</div>
-          <div class="muted" style="font-size:0.74rem;margin-top:3px">${getItemDesc(g.weapon)}</div>
-          ${renderPerks(g.weapon)}
-        </div>
-      </div>
-      <div class="shop-card rarity-${g.armor.rarity}">
-        <div>
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:3px">
-            <span class="muted" style="font-size:0.7rem">${t('equippedArmor', { cls: g.armor.armorClass.toUpperCase() })}</span>
-            ${renderRarityBadge(g.armor.rarity)}
-          </div>
-          <strong style="color:${RARITIES[g.armor.rarity]?.color || '#eee'}">${getItemName(g.armor)}</strong>
-          <div style="font-size:0.77rem;margin-top:4px">${formatItemStats(g.armor)}</div>
-          <div class="muted" style="font-size:0.74rem;margin-top:3px">${getItemDesc(g.armor)}</div>
-          ${renderPerks(g.armor)}
-        </div>
-      </div>
-    </div>
-
-    <h4 style="font-size:0.88rem;margin-bottom:6px">${t('armoryStash')}</h4>
-    ${state.armory.length === 0
-      ? `<p class="muted" style="font-size:0.82rem">${t('armoryEmpty')}</p>`
-      : `<div class="shop-grid">
-          ${state.armory.map((item) => `
-            <div class="shop-card rarity-${item.rarity}">
-              <div>
-                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:3px">
-                  <span class="muted" style="font-size:0.7rem">${item.slot.toUpperCase()}</span>
-                  ${renderRarityBadge(item.rarity)}
-                </div>
-                <strong style="color:${RARITIES[item.rarity]?.color || '#eee'};font-size:0.86rem">${getItemName(item)}</strong>
-                <div style="font-size:0.75rem;margin-top:3px">${formatItemStats(item)}</div>
-                ${renderPerks(item)}
-              </div>
-              <button class="btn btn-sm btn-gold equip-item-btn" data-iid="${item.id}">${t('equipOn', { name: g.name })}</button>
-            </div>
-          `).join('')}
-        </div>`
-    }
-  `;
-
-  container.querySelectorAll('.equip-item-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const item = state.armory.find((i) => i.id === btn.dataset.iid);
-      if (!item) return;
-      audio.playClick();
-      equipItemOnGladiator(g, item, state.armory);
-      actions.toast(t('equippedToast', { name: g.name, item: getItemName(item) }));
-      actions.saveAndRefresh();
-      renderLudusView(root, state, actions);
-    });
-  });
-}
-
-function renderBondsTab(container, g, alive) {
-  const others = alive.filter((x) => x.id !== g.id);
-  container.innerHTML = `
-    <h4 style="font-size:0.86rem;margin-bottom:6px">${t('squadRelationships')}</h4>
-    <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px">
-      ${others.length === 0 ? `<p class="muted" style="font-size:0.8rem">${t('noSquadmates')}</p>` : others.map((other) => {
-        const score = g.relationships[other.id] ?? 0;
-        const info = getRelLoc(getRelationshipInfo(score));
-        const pct = Math.round(((score + 100) / 200) * 100);
-        return `
-          <div class="panel" style="padding:8px 10px">
-            <div style="display:flex;justify-content:space-between;font-size:0.82rem;margin-bottom:4px">
-              <strong>${other.name} <span class="muted">(${other.weapon.classLabel})</span></strong>
-              <span style="color:${info.color};font-weight:700">${info.label} (${score >= 0 ? '+' : ''}${score})</span>
-            </div>
-            <div class="mini-bar-track" style="margin-bottom:4px">
-              <div class="mini-bar-fill" style="width:${pct}%;background:${info.color}"></div>
-            </div>
-            <div class="muted" style="font-size:0.74rem">${info.effect}</div>
-          </div>
-        `;
-      }).join('')}
-    </div>
-
-    <h4 style="font-size:0.86rem;margin-bottom:6px">${t('personalChronicle')}</h4>
-    <div style="max-height:170px;overflow-y:auto;display:flex;flex-direction:column;gap:4px">
-      ${g.chronicle.map((entry) => `<div class="log-entry" style="font-size:0.77rem">${entry}</div>`).join('')}
-    </div>
-  `;
-}
-
-function renderFallenTab(container, state) {
-  if (!state.fallen.length) {
-    container.innerHTML = `<p class="muted" style="font-size:0.84rem">${t('noFallen')}</p>`;
-    return;
-  }
-  container.innerHTML = `
-    <div style="display:flex;flex-direction:column;gap:8px;max-height:360px;overflow-y:auto">
-      ${state.fallen.map((f) => `
-        <div class="panel" style="padding:10px;border-left:3px solid var(--crimson)">
-          <div style="display:flex;justify-content:space-between">
-            <strong style="color:var(--parchment)">💀 ${f.name} ${f.epithet}</strong>
-            <span class="muted" style="font-size:0.75rem">${t('dayDied', { day: f.dayDied })}</span>
-          </div>
-          <div class="muted" style="font-size:0.78rem;margin-top:3px">${t('fallenLine', { cause: f.cause, battles: f.battles, kills: f.kills })}</div>
-        </div>
-      `).join('')}
-    </div>
-  `;
 }

@@ -356,64 +356,134 @@ h1, h2, h3, h4, .roman-title {
   font-weight: 700;
 }
 
-/* Ludus View */
-.ludus-layout {
-  display: grid;
-  grid-template-columns: 1.18fr 1fr;
-  gap: 16px;
-  align-items: start;
-}
-
-@media (max-width: 1080px) {
-  .ludus-layout { grid-template-columns: 1fr; }
-}
-
-.courtyard-wrap {
+/* Ludus Full-Screen Courtyard Stage + Floating Overlays */
+.screen-root.ludus-fullscreen {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  max-width: none;
+  width: 100%;
+  flex: 1 1 0;
+  min-height: 580px;
+  overflow: hidden;
   position: relative;
-  border: 2px solid var(--border-bronze);
-  border-radius: 4px;
+}
+
+.ludus-stage {
+  position: relative;
+  width: 100%;
+  flex: 1 1 0;
+  min-height: 580px;
   overflow: hidden;
   background: #120d0a;
 }
 
 .courtyard-canvas {
+  position: absolute;
+  inset: 0;
   width: 100%;
-  height: auto;
+  height: 100%;
   display: block;
   cursor: pointer;
 }
 
-.courtyard-overlay {
+.ludus-top-overlay {
   position: absolute;
-  top: 10px;
-  left: 12px;
-  right: 12px;
+  top: 14px;
+  left: 16px;
+  right: 416px;
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 10px;
   pointer-events: none;
-  z-index: 5;
+  z-index: 10;
+  flex-wrap: wrap;
 }
 
-.courtyard-overlay .btn {
+.ludus-top-overlay .btn {
   pointer-events: auto;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.65);
 }
 
 .courtyard-tag {
-  background: rgba(13, 10, 9, 0.82);
+  background: rgba(13, 10, 9, 0.84);
+  backdrop-filter: blur(5px);
   border: 1px solid var(--border-bronze);
-  padding: 4px 10px;
+  padding: 5px 11px;
   border-radius: 3px;
   font-family: var(--font-serif);
   font-size: 0.82rem;
   color: var(--parchment);
 }
 
+.ludus-roster-overlay {
+  position: absolute;
+  left: 16px;
+  right: 416px;
+  bottom: 14px;
+  z-index: 10;
+  pointer-events: none;
+}
+
 .roster-strip {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(155px, 195px));
   gap: 10px;
-  margin-top: 12px;
+  pointer-events: auto;
+}
+
+.ludus-roster-overlay .roster-card {
+  background: linear-gradient(180deg, rgba(35, 25, 21, 0.9) 0%, rgba(18, 13, 10, 0.92) 100%);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.72);
+}
+
+.ludus-general-overlay {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  bottom: 14px;
+  width: 384px;
+  z-index: 10;
+  overflow-y: auto;
+  background: linear-gradient(180deg, rgba(28, 20, 17, 0.92) 0%, rgba(16, 11, 9, 0.94) 100%);
+  backdrop-filter: blur(7px);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.82);
+}
+
+@media (max-width: 980px) {
+  .screen-root.ludus-fullscreen {
+    height: auto;
+    overflow: visible;
+    padding: 12px;
+  }
+  .ludus-stage {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    height: auto;
+    overflow: visible;
+    background: transparent;
+  }
+  .courtyard-canvas {
+    position: relative;
+    height: 300px;
+    border: 2px solid var(--border-bronze);
+    border-radius: 4px;
+  }
+  .ludus-top-overlay {
+    right: 12px;
+  }
+  .ludus-roster-overlay,
+  .ludus-general-overlay {
+    position: static;
+    width: 100%;
+    pointer-events: auto;
+  }
+  .roster-strip {
+    grid-template-columns: repeat(auto-fill, minmax(165px, 1fr));
+  }
 }
 
 .roster-card {

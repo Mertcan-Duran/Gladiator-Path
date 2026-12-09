@@ -389,6 +389,7 @@ function renderEndScreen(isVictory) {
 function renderCurrentScreen() {
   destroyLudusView();
   destroyCombatView();
+  rootEl.classList.toggle('ludus-fullscreen', state?.screen === 'ludus');
 
   if (!state || state.screen === 'title') {
     renderTitleScreen();
