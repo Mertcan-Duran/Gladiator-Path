@@ -266,6 +266,8 @@ export class CombatSimulation {
       shieldLost: false,
       tempWeapon: null,
       disarmImmuneTimer: 0,
+      desiredDropId: null,
+      dropBarkCooldown: 0,
       damageDealt: 0,
       killsThisMatch: 0,
     };
@@ -669,25 +671,6 @@ export class CombatSimulation {
     return { ok: false, reason: 'No intact chain' };
   }
 
-  orderGrabDrop(unitIds, dropId) {
-    if (this.finished) return { ok: false };
-    const drop = this.crowdDrops.find((d) => d.id === dropId && !d.collected && d.flight >= 1);
-    if (!drop) return { ok: false };
-    const actors = this.units.filter((u) => unitIds.includes(u.id) && u.team === 'player' && u.state === 'alive');
-    if (!actors.length) return { ok: false };
-    const sorted = [...actors].sort((a, b) => Math.hypot(a.x - drop.x, a.y - drop.y) - Math.hypot(b.x - drop.x, b.y - drop.y));
-    const runner = sorted[0];
-    runner.order = {
-      command: 'grab_drop',
-      targetDropId: drop.id,
-      timer: 6.5,
-      defying: false,
-    };
-    runner.speechBubble = { text: getCommandLabel('grab_drop'), color: '#79e29b', timer: 1.8 };
-    audio.playShout(true);
-    return { ok: true };
-  }
-
   _setupArenaTraps(count = 5) {
     const spots5 = [
       { kind: 'spike', x: ARENA_CX - 150, y: ARENA_CY - 68 },
@@ -930,21 +913,23 @@ export class CombatSimulation {
       d.life -= dt;
       d.bobPhase += dt * 4;
       if (d.life <= 0) {
+        for (const u of this.units) {
+          if (u.desiredDropId === d.id) u.desiredDropId = null;
+        }
         this.crowdDrops.splice(i, 1);
         continue;
       }
 
       const picker = living.find((u) => {
         if (Math.hypot(u.x - d.x, u.y - d.y) > 28) return false;
-        const explicitOrder = u.order?.command === 'grab_drop' && u.order?.targetDropId === d.id;
         if (d.kind === 'dropped_weapon') {
-          return !u.source.isBeast && (u.disarmedWeapon || explicitOrder);
+          return !u.source.isBeast && u.disarmedWeapon;
         }
         if (d.kind === 'dropped_shield') {
-          return !u.source.isBeast && (u.shieldLost || explicitOrder);
+          return !u.source.isBeast && u.shieldLost;
         }
         if (d.kind === 'crowd_chair' || d.kind === 'crowd_club' || d.kind === 'crowd_sword') {
-          return !u.source.isBeast && (!u.tempWeapon || u.disarmedWeapon || explicitOrder);
+          return !u.source.isBeast && (!u.tempWeapon || u.disarmedWeapon);
         }
         return true;
       });
@@ -1010,9 +995,7 @@ export class CombatSimulation {
         this.floatingNumbers.push({ x: picker.x, y: picker.y - 42, text: floatText, color: floatCol, isCrit: true, vy: -34, timer: 1.05, maxTimer: 1.05 });
         this.addLog(t('pickupGrabLog', { name: picker.source.name, item: t(`crowdDrop_${d.kind}`), effect: effectSummary }), picker.team === 'player' ? 'obey' : 'defy');
         for (const u of this.units) {
-          if (u.order?.command === 'grab_drop' && u.order?.targetDropId === d.id) {
-            u.order = null;
-          }
+          if (u.desiredDropId === d.id) u.desiredDropId = null;
         }
         this.crowdDrops.splice(i, 1);
       }
@@ -1257,6 +1240,7 @@ export class CombatSimulation {
     if (u.trapImmuneTimer > 0) u.trapImmuneTimer = Math.max(0, u.trapImmuneTimer - dt);
     if (u.burnFloatCooldown > 0) u.burnFloatCooldown = Math.max(0, u.burnFloatCooldown - dt);
     if (u.disarmImmuneTimer > 0) u.disarmImmuneTimer = Math.max(0, u.disarmImmuneTimer - dt);
+    if (u.dropBarkCooldown > 0) u.dropBarkCooldown = Math.max(0, u.dropBarkCooldown - dt);
     const recoilDecay = Math.pow(0.001, dt);
     u.hitRecoilX *= recoilDecay;
     u.hitRecoilY *= recoilDecay;
@@ -1520,17 +1504,7 @@ export class CombatSimulation {
       moveSpeed *= 0.68;
     }
 
-    if (cmd === 'grab_drop') {
-      const drop = this.crowdDrops.find((d) => d.id === u.order?.targetDropId && !d.collected && d.flight >= 1);
-      if (!drop) {
-        u.order = null;
-      } else {
-        goalX = drop.x;
-        goalY = drop.y;
-        u.facing = Math.atan2(drop.y - u.y, drop.x - u.x);
-        moveSpeed *= 1.15;
-      }
-    } else if (cmd === 'break_chain') {
+    if (cmd === 'break_chain') {
       const c = this.chains.find((ch) => ch.intact && ch.id === u.order?.targetChainId)
         || this.chains.find((ch) => ch.intact && (ch.aId === u.id || ch.bId === u.id));
       const ep = c ? this.getChainEndpoints(c) : null;
@@ -1692,32 +1666,40 @@ export class CombatSimulation {
       }
     }
 
-    // Smart autonomous pickup AI for fallen gear, thrown crowd weapons, and wine
-    if (!u.order && !u.source.isBeast && this.crowdDrops.length) {
-      const landed = this.crowdDrops.filter((d) => !d.collected && d.flight >= 1);
-      if (landed.length) {
-        let autoDrop = null;
-        if (u.disarmedWeapon && !u.tempWeapon) {
-          const weaponKinds = new Set(['dropped_weapon', 'crowd_sword', 'crowd_club', 'crowd_chair']);
-          autoDrop = landed
-            .filter((d) => weaponKinds.has(d.kind) && Math.hypot(d.x - u.x, d.y - u.y) < 260)
-            .sort((a, b) => Math.hypot(a.x - u.x, a.y - u.y) - Math.hypot(b.x - u.x, b.y - u.y))[0] || null;
-        } else if (u.shieldLost) {
-          autoDrop = landed
-            .filter((d) => d.kind === 'dropped_shield' && Math.hypot(d.x - u.x, d.y - u.y) < 150)
-            .sort((a, b) => Math.hypot(a.x - u.x, a.y - u.y) - Math.hypot(b.x - u.x, b.y - u.y))[0] || null;
-        }
-        if (!autoDrop && u.hp < u.maxHp * 0.62) {
-          autoDrop = landed.find((d) => d.kind === 'wine' && Math.hypot(d.x - u.x, d.y - u.y) < 140) || null;
-        }
-        if (!autoDrop && !u.tempWeapon) {
-          autoDrop = landed.find((d) => (d.kind === 'crowd_chair' || d.kind === 'crowd_sword') && Math.hypot(d.x - u.x, d.y - u.y) < 110) || null;
-        }
-        if (autoDrop) {
-          goalX = autoDrop.x;
-          goalY = autoDrop.y;
-          wantsAttack = false;
-        }
+    // Autonomous utility-based tactical pickup AI (evaluates fallen weapons, shields, chairs/clubs/swords, wine & buffs)
+    u.desiredDropId = null;
+    const tactDrop = this._pickTacticalDrop(u, foes, allies, cmd);
+    if (tactDrop) {
+      u.desiredDropId = tactDrop.id;
+      const toDropAng = Math.atan2(tactDrop.y - u.y, tactDrop.x - u.x);
+      if (nearestDist < 42 && this._canDodgeRoll(u, false)) {
+        this._startDodgeRoll(u, toDropAng, this._getRollConfig(u), false);
+        return;
+      }
+      goalX = tactDrop.x;
+      goalY = tactDrop.y;
+      wantsAttack = false;
+      moveSpeed *= 1.16;
+      u.facing = toDropAng;
+
+      if (!u.speechBubble && u.dropBarkCooldown <= 0) {
+        const barkKey = tactDrop.kind === 'dropped_weapon' || tactDrop.kind === 'crowd_sword'
+          ? 'barkGrabWeapon'
+          : tactDrop.kind === 'crowd_chair'
+            ? 'barkGrabChair'
+            : tactDrop.kind === 'crowd_club'
+              ? 'barkGrabClub'
+              : tactDrop.kind === 'dropped_shield'
+                ? 'barkGrabShield'
+                : tactDrop.kind === 'wine'
+                  ? 'barkGrabWine'
+                  : 'barkGrabBuff';
+        u.speechBubble = {
+          text: t(barkKey),
+          color: u.team === 'player' ? '#9ee8ad' : '#f5b076',
+          timer: 1.9,
+        };
+        u.dropBarkCooldown = 7.0;
       }
     }
 
@@ -1777,6 +1759,119 @@ export class CombatSimulation {
     if (wantsAttack && target && target.state === 'alive' && u.attackCooldown <= 0 && u.stamina >= wp.staminaCost * 0.6) {
       this._performStrike(u, target, cmd);
     }
+  }
+
+  _pickTacticalDrop(u, foes, allies, cmd) {
+    if (u.source.isBeast || !this.crowdDrops.length) return null;
+    const landed = this.crowdDrops.filter((d) => !d.collected && d.flight >= 1);
+    if (!landed.length) return null;
+
+    const traits = u.source.traits || [];
+    const hasTrait = (id) => traits.includes(id);
+    const hpPct = u.hp / Math.max(1, u.maxHp);
+    const strictOrder = cmd === 'hold' || cmd === 'retreat' || cmd === 'protect' || cmd === 'break_chain';
+
+    if (strictOrder) {
+      if (u.disarmedWeapon && !u.tempWeapon) {
+        const wKinds = new Set(['dropped_weapon', 'crowd_sword', 'crowd_club', 'crowd_chair']);
+        return landed
+          .filter((d) => wKinds.has(d.kind) && Math.hypot(d.x - u.x, d.y - u.y) <= 120)
+          .sort((a, b) => Math.hypot(a.x - u.x, a.y - u.y) - Math.hypot(b.x - u.x, b.y - u.y))[0] || null;
+      }
+      if (hpPct < 0.35) {
+        return landed
+          .filter((d) => d.kind === 'wine' && Math.hypot(d.x - u.x, d.y - u.y) <= 105)
+          .sort((a, b) => Math.hypot(a.x - u.x, a.y - u.y) - Math.hypot(b.x - u.x, b.y - u.y))[0] || null;
+      }
+      return null;
+    }
+
+    const foeHasShield = foes.some((f) => this._unitHasShield(f));
+    let bestDrop = null;
+    let bestScore = 0;
+
+    for (const d of landed) {
+      const dist = Math.hypot(d.x - u.x, d.y - u.y);
+      let base = -1;
+      let maxDist = 240;
+
+      if (d.kind === 'dropped_weapon') {
+        if (u.disarmedWeapon && !u.tempWeapon) {
+          base = d.ownerId === u.id ? 138 : 118;
+          maxDist = 360;
+        }
+      } else if (d.kind === 'dropped_shield') {
+        if (u.shieldLost) {
+          base = 108 + ((hasTrait('cautious') || hasTrait('disciplined') || hasTrait('tactical') || cmd === 'defend') ? 18 : 0);
+          maxDist = 280;
+        }
+      } else if (d.kind === 'wine') {
+        if (hpPct < 0.75 || u.stamina < 30) {
+          base = (1 - hpPct) * 145 + (u.stamina < 30 ? 28 : 0);
+          if (hasTrait('cautious') || hasTrait('tactical')) base += 18;
+          if (hasTrait('bloodthirsty') && hpPct > 0.45) base -= 15;
+          if (hasTrait('tactical') && foes.some((f) => f.hp / f.maxHp < 0.65 && Math.hypot(f.x - d.x, f.y - d.y) < 120)) {
+            base += 20;
+          }
+          maxDist = 280;
+        }
+      } else if (d.kind === 'crowd_chair') {
+        if (u.disarmedWeapon && !u.tempWeapon) {
+          base = 124;
+          maxDist = 340;
+        } else if (!u.tempWeapon) {
+          base = (hasTrait('tactical') && foeHasShield)
+            ? 94
+            : (hasTrait('aggressive') || hasTrait('bloodthirsty') || hasTrait('brave') || hasTrait('arrogant'))
+              ? 88
+              : 72;
+          maxDist = 230;
+        }
+      } else if (d.kind === 'crowd_sword') {
+        if (u.disarmedWeapon && !u.tempWeapon) {
+          base = 128;
+          maxDist = 360;
+        } else if (!u.tempWeapon) {
+          base = u.derived.damage < 20 ? 84 : 64;
+          maxDist = u.derived.damage < 20 ? 220 : 150;
+        }
+      } else if (d.kind === 'crowd_club') {
+        if (u.disarmedWeapon && !u.tempWeapon) {
+          base = 116;
+          maxDist = 340;
+        } else if (!u.tempWeapon) {
+          base = (hasTrait('tactical') || hasTrait('aggressive')) ? 72 : 62;
+          maxDist = 185;
+        }
+      } else if (d.kind === 'fury_oil') {
+        if (u.furyTimer <= 0) {
+          base = 84 + ((hasTrait('aggressive') || hasTrait('bloodthirsty') || hasTrait('brave')) ? 24 : 0);
+          maxDist = 240;
+        }
+      } else if (d.kind === 'aegis_charm') {
+        if (u.aegisTimer <= 0) {
+          base = 82 + ((hasTrait('cautious') || hasTrait('disciplined') || hasTrait('tactical') || u.shieldLost || hpPct < 0.65) ? 24 : 0);
+          maxDist = 240;
+        }
+      }
+
+      if (base < 0 || dist > maxDist) continue;
+
+      let score = base - dist * 0.23;
+
+      // De-conflict with teammates so two allies don't chase the same drop
+      const claimedCloser = allies.some(
+        (ally) => ally.desiredDropId === d.id && Math.hypot(ally.x - d.x, ally.y - d.y) < dist
+      );
+      if (claimedCloser) score -= 70;
+
+      if (score >= 42 && score > bestScore) {
+        bestScore = score;
+        bestDrop = d;
+      }
+    }
+
+    return bestDrop;
   }
 
   _computeAttackGoal(u, target, allies, customRange = null) {

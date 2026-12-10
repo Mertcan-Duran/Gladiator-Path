@@ -100,7 +100,7 @@ function buildArenaBackdrop() {
   return off;
 }
 
-export function renderArena(canvas, sim, { selectedUnitIds = [], hoverUnitId = null, hoverChainId = null, hoverDropId = null, targetEnemyId = null, targetMode = null }) {
+export function renderArena(canvas, sim, { selectedUnitIds = [], hoverUnitId = null, hoverChainId = null, targetEnemyId = null, targetMode = null }) {
   if (!canvas || !sim) return;
   const ctx = canvas.getContext('2d');
   ctx.imageSmoothingEnabled = false;
@@ -285,7 +285,7 @@ export function renderArena(canvas, sim, { selectedUnitIds = [], hoverUnitId = n
     if (item.kind === 'prop') {
       drawArenaProp(ctx, item.ref);
     } else if (item.kind === 'drop') {
-      drawCrowdDrop(ctx, item.ref, hoverDropId === item.ref.id, sim.time);
+      drawCrowdDrop(ctx, item.ref, false, sim.time);
     } else {
       drawGladiator25D(ctx, item.ref, {
         isSelected: selectedUnitIds.includes(item.ref.id),
