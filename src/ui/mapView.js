@@ -7,6 +7,7 @@ import { ENEMY_SCHOOLS, BOSS_ENCOUNTERS } from '../data/names.js';
 import { audio } from '../engine/audio.js';
 import { t, getLang, getNodeMetaLoc, getSchoolLoc } from '../data/i18n.js';
 import { pickRandomRule, getRuleLoc } from '../data/rules.js';
+import { renderTutorial } from './tutorial.js';
 
 export function renderMapView(root, state, actions) {
   const map = state.map;
@@ -232,4 +233,6 @@ export function renderMapView(root, state, actions) {
       });
     }
   });
+
+  renderTutorial(state, actions);
 }

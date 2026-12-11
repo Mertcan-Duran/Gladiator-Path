@@ -30,6 +30,7 @@ import {
 import { renderLudusCourtyard } from '../engine/arenaRenderer.js';
 import { renderItemIconHtml, getGladiatorSpriteUrl } from '../engine/assets.js';
 import { audio } from '../engine/audio.js';
+import { renderTutorial, destroyTutorial } from './tutorial.js';
 
 let animHandle = null;
 let selectedGladiatorId = null;
@@ -47,6 +48,7 @@ const DRILL_PREVIEWS = {
 };
 
 export function destroyLudusView() {
+  destroyTutorial();
   if (animHandle) {
     cancelAnimationFrame(animHandle);
     animHandle = null;
@@ -225,6 +227,8 @@ export function renderLudusView(root, state, actions) {
       }
     }
   });
+
+  renderTutorial(state, actions);
 }
 
 function renderGeneralTab(container, alive, state, actions, root) {

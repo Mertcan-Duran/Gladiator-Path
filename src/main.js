@@ -10,6 +10,7 @@ import { audio } from './engine/audio.js';
 import { renderHud } from './ui/hud.js';
 import { loadGameAssets } from './engine/assets.js';
 import { renderLudusView, destroyLudusView } from './ui/ludusView.js';
+import { renderTutorial, destroyTutorial } from './ui/tutorial.js';
 import { renderMapView } from './ui/mapView.js';
 import { renderCombatView, destroyCombatView } from './ui/combatView.js';
 import { renderNodeView, renderEncounterPage, destroyNodeView } from './ui/nodeViews.js';
@@ -96,6 +97,8 @@ function createNewCampaign(originId = 'iron') {
     activeNodeId: 'n_0_0',
     trainedThisStop: {},
     feastedThisStop: false,
+    tutorialDone: false,
+    tutorialStep: 0,
     stats: { battlesWon: 0, kills: 0, ordersGiven: 0, ordersObeyed: 0, ordersDefied: 0, goldEarned: 0 },
   };
 }
@@ -121,6 +124,7 @@ function loadSavedState() {
       delete parsed.resources.meds;
     }
     if (parsed.feastedThisStop === undefined) parsed.feastedThisStop = false;
+    if (parsed.tutorialDone === undefined) parsed.tutorialDone = true;
     const syncWeapon = (w) => {
       if (w && w.slot === 'weapon' && WEAPON_ARCHETYPES[w.archetype]) {
         w.range = WEAPON_ARCHETYPES[w.archetype].range;
@@ -176,6 +180,10 @@ const actions = {
   closeModal,
   goTo(screen) {
     if (screen !== 'encounter') pendingRoadEncounter = null;
+    if (!state.tutorialDone) {
+      if (screen === 'map' && (state.tutorialStep || 0) < 5) state.tutorialStep = 5;
+      else if (screen === 'ludus' && (state.tutorialStep || 0) >= 5) state.tutorialStep = 4;
+    }
     state.screen = screen;
     saveState();
     renderCurrentScreen();
@@ -255,6 +263,14 @@ const actions = {
       });
     });
   },
+  startTutorial() {
+    if (!state || state.screen === 'title') return;
+    state.tutorialDone = false;
+    state.tutorialStep = 0;
+    state.screen = 'ludus';
+    saveState();
+    renderCurrentScreen();
+  },
   showHelpModal() {
     showModal(`
       <h2>${t('manualTitle')}</h2>
@@ -264,8 +280,16 @@ const actions = {
         <p>${t('manualP3')}</p>
         <p>${t('manualP4')}</p>
       </div>
-      <button class="btn btn-gold" id="close-help">${t('understoodBtn')}</button>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <button class="btn" id="replay-tutorial-btn">${t('replayTutorialBtn')}</button>
+        <button class="btn btn-gold" id="close-help">${t('understoodBtn')}</button>
+      </div>
     `, (box) => {
+      box.querySelector('#replay-tutorial-btn')?.addEventListener('click', () => {
+        audio.playClick();
+        closeModal();
+        actions.startTutorial();
+      });
       box.querySelector('#close-help')?.addEventListener('click', closeModal);
     });
   },
@@ -600,6 +624,7 @@ function renderEndScreen(isVictory) {
 
 function renderCurrentScreen() {
   destroyTitleScreen();
+  destroyTutorial();
   destroyLudusView();
   destroyCombatView();
   destroyNodeView();
