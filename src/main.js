@@ -271,15 +271,230 @@ const actions = {
   },
 };
 
+const TITLE_TESTERS = [
+  { name: 'AtaGN', icon: '⚔' },
+  { name: 'Alkan', icon: '🛡' },
+  { name: 'Tasopatso', icon: '🏛' },
+];
+
+let titleTesterRaf = null;
+
+function destroyTitleScreen() {
+  if (titleTesterRaf) {
+    cancelAnimationFrame(titleTesterRaf);
+    titleTesterRaf = null;
+  }
+}
+
+function pickRandomTesterVelocity() {
+  const speed = 65 + Math.random() * 50;
+  const cardinals = [0, 45, 90, 135, 180, 225, 270, 315];
+  let angleRad;
+  if (Math.random() < 0.55) {
+    const baseDeg = cardinals[Math.floor(Math.random() * cardinals.length)];
+    const jitterDeg = (Math.random() - 0.5) * 16;
+    angleRad = ((baseDeg + jitterDeg) * Math.PI) / 180;
+  } else {
+    angleRad = Math.random() * Math.PI * 2;
+  }
+  return {
+    vx: Math.cos(angleRad) * speed,
+    vy: Math.sin(angleRad) * speed,
+  };
+}
+
 function renderTitleScreen() {
   hudEl.classList.add('hidden');
   const saved = loadSavedState();
   let selectedOrigin = 'iron';
 
+  const testerStates = TITLE_TESTERS.map((entry, idx) => {
+    const initVel = pickRandomTesterVelocity();
+    const targetVel = pickRandomTesterVelocity();
+    return {
+      name: entry.name,
+      icon: entry.icon,
+      x: 0,
+      y: 0,
+      vx: initVel.vx,
+      vy: initVel.vy,
+      tvx: targetVel.vx,
+      tvy: targetVel.vy,
+      steerTimer: 2.2 + Math.random() * 2.8,
+      phase: idx * 2.1,
+      initialized: false,
+    };
+  });
+
+  const startTesterAnimation = () => {
+    destroyTitleScreen();
+    const nodes = Array.from(rootEl.querySelectorAll('.tester-floater'));
+    if (!nodes.length) return;
+
+    const pad = 14;
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 720;
+    const startZones = [
+      { rx: 0.08, ry: 0.12 },
+      { rx: 0.78, ry: 0.16 },
+      { rx: 0.14, ry: 0.80 },
+    ];
+
+    const dims = nodes.map((el, i) => {
+      const w = el.offsetWidth || 130;
+      const h = el.offsetHeight || 42;
+      const st = testerStates[i];
+      if (st && !st.initialized) {
+        const zone = startZones[i % startZones.length];
+        const maxX = Math.max(pad, vw - w - pad);
+        const maxY = Math.max(pad, vh - h - pad);
+        const jitterX = (Math.random() - 0.5) * 90;
+        const jitterY = (Math.random() - 0.5) * 70;
+        st.x = Math.min(maxX, Math.max(pad, vw * zone.rx + jitterX));
+        st.y = Math.min(maxY, Math.max(pad, vh * zone.ry + jitterY));
+        st.initialized = true;
+      }
+      return { w, h };
+    });
+
+    let lastTs = performance.now();
+    const step = (ts) => {
+      if (!document.body.contains(nodes[0])) {
+        titleTesterRaf = null;
+        return;
+      }
+      const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
+      lastTs = ts;
+
+      const curW = window.innerWidth || vw;
+      const curH = window.innerHeight || vh;
+
+      for (let i = 0; i < testerStates.length; i++) {
+        const st = testerStates[i];
+        const { w, h } = dims[i];
+        st.steerTimer -= dt;
+        if (st.steerTimer <= 0) {
+          const nextVel = pickRandomTesterVelocity();
+          st.tvx = nextVel.vx;
+          st.tvy = nextVel.vy;
+          st.steerTimer = 2.2 + Math.random() * 2.8;
+        }
+
+        const blend = Math.min(1, dt * 1.8);
+        st.vx += (st.tvx - st.vx) * blend;
+        st.vy += (st.tvy - st.vy) * blend;
+
+        st.x += st.vx * dt;
+        st.y += st.vy * dt;
+
+        const maxX = Math.max(pad, curW - w - pad);
+        const maxY = Math.max(pad, curH - h - pad);
+
+        if (st.x <= pad) {
+          st.x = pad;
+          st.vx = Math.abs(st.vx);
+          st.tvx = Math.abs(st.tvx);
+        } else if (st.x >= maxX) {
+          st.x = maxX;
+          st.vx = -Math.abs(st.vx);
+          st.tvx = -Math.abs(st.tvx);
+        }
+
+        if (st.y <= pad) {
+          st.y = pad;
+          st.vy = Math.abs(st.vy);
+          st.tvy = Math.abs(st.tvy);
+        } else if (st.y >= maxY) {
+          st.y = maxY;
+          st.vy = -Math.abs(st.vy);
+          st.tvy = -Math.abs(st.tvy);
+        }
+      }
+
+      // Pairwise AABB separation & bounce so the 3 tester badges stay distinct
+      for (let i = 0; i < testerStates.length; i++) {
+        for (let j = i + 1; j < testerStates.length; j++) {
+          const a = testerStates[i];
+          const b = testerStates[j];
+          const da = dims[i];
+          const db = dims[j];
+          const ax2 = a.x + da.w;
+          const ay2 = a.y + da.h;
+          const bx2 = b.x + db.w;
+          const by2 = b.y + db.h;
+
+          const overlapX = Math.min(ax2, bx2) - Math.max(a.x, b.x);
+          const overlapY = Math.min(ay2, by2) - Math.max(a.y, b.y);
+          if (overlapX > 0 && overlapY > 0) {
+            if (overlapX < overlapY) {
+              const push = overlapX * 0.5 + 1;
+              if (a.x < b.x) {
+                a.x -= push;
+                b.x += push;
+              } else {
+                a.x += push;
+                b.x -= push;
+              }
+              const tmp = a.vx;
+              a.vx = b.vx;
+              b.vx = tmp;
+              const ttmp = a.tvx;
+              a.tvx = b.tvx;
+              b.tvx = ttmp;
+            } else {
+              const push = overlapY * 0.5 + 1;
+              if (a.y < b.y) {
+                a.y -= push;
+                b.y += push;
+              } else {
+                a.y += push;
+                b.y -= push;
+              }
+              const tmp = a.vy;
+              a.vy = b.vy;
+              b.vy = tmp;
+              const ttmp = a.tvy;
+              a.tvy = b.tvy;
+              b.tvy = ttmp;
+            }
+          }
+        }
+      }
+
+      for (let i = 0; i < nodes.length; i++) {
+        const st = testerStates[i];
+        const lean = Math.max(-7, Math.min(7, st.vx * 0.045));
+        const rot = lean + Math.sin(ts * 0.002 + st.phase) * 2.2;
+        nodes[i].style.transform = `translate3d(${st.x.toFixed(1)}px, ${st.y.toFixed(1)}px, 0) rotate(${rot.toFixed(2)}deg)`;
+      }
+
+      titleTesterRaf = requestAnimationFrame(step);
+    };
+
+    // Apply initial positions immediately so first painted frame is placed cleanly
+    for (let i = 0; i < nodes.length; i++) {
+      const st = testerStates[i];
+      nodes[i].style.transform = `translate3d(${st.x.toFixed(1)}px, ${st.y.toFixed(1)}px, 0)`;
+    }
+    titleTesterRaf = requestAnimationFrame(step);
+  };
+
   const draw = () => {
+    destroyTitleScreen();
     const lang = getLang();
     rootEl.innerHTML = `
       <div class="title-screen">
+        <div class="title-testers-layer" aria-hidden="true">
+          ${testerStates.map((item) => `
+            <div class="tester-floater" data-tester="${item.name}">
+              <span class="tester-floater-icon">${item.icon}</span>
+              <span class="tester-floater-body">
+                <span class="tester-floater-tag">TESTER</span>
+                <span class="tester-floater-name">${item.name}</span>
+              </span>
+            </div>
+          `).join('')}
+        </div>
         <div class="title-crest">
           <h1>LUDUS SANGUINIS</h1>
           <div class="title-sub">${t('titleSub')}</div>
@@ -348,6 +563,8 @@ function renderTitleScreen() {
       saveState();
       renderCurrentScreen();
     });
+
+    startTesterAnimation();
   };
 
   draw();
@@ -382,6 +599,7 @@ function renderEndScreen(isVictory) {
 }
 
 function renderCurrentScreen() {
+  destroyTitleScreen();
   destroyLudusView();
   destroyCombatView();
   destroyNodeView();

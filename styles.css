@@ -246,6 +246,7 @@ h1, h2, h3, h4, .roman-title {
 
 /* Title Screen */
 .title-screen {
+  position: relative;
   min-height: calc(100vh - 40px);
   display: flex;
   flex-direction: column;
@@ -258,6 +259,8 @@ h1, h2, h3, h4, .roman-title {
 }
 
 .title-crest {
+  position: relative;
+  z-index: 2;
   border: 2px solid var(--border-bronze);
   padding: 28px 40px;
   background: linear-gradient(180deg, rgba(33, 24, 20, 0.95) 0%, rgba(15, 11, 9, 0.98) 100%);
@@ -280,6 +283,88 @@ h1, h2, h3, h4, .roman-title {
   letter-spacing: 0.16em;
   font-size: 0.92rem;
   margin-bottom: 18px;
+}
+
+.title-testers-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 15;
+}
+
+.tester-floater {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  user-select: none;
+  will-change: transform;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(28, 20, 16, 0.88) 0%, rgba(14, 10, 8, 0.92) 100%);
+  border: 1px solid var(--border-bronze);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.65), 0 0 14px rgba(216, 167, 74, 0.2);
+  backdrop-filter: blur(3px);
+  opacity: 0.92;
+}
+
+.tester-floater-icon {
+  font-size: 0.95rem;
+  line-height: 1;
+}
+
+.tester-floater-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.1;
+}
+
+.tester-floater-tag {
+  font-size: 0.58rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.tester-floater-name {
+  font-family: var(--font-serif);
+  font-size: 0.98rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--gold-bright);
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.9);
+}
+
+.tester-floater[data-tester="AtaGN"] {
+  border-color: rgba(240, 196, 107, 0.65);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.65), 0 0 16px rgba(240, 196, 107, 0.25);
+}
+
+.tester-floater[data-tester="AtaGN"] .tester-floater-name {
+  color: #f0c46b;
+}
+
+.tester-floater[data-tester="Alkan"] {
+  border-color: rgba(240, 122, 100, 0.65);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.65), 0 0 16px rgba(240, 122, 100, 0.25);
+}
+
+.tester-floater[data-tester="Alkan"] .tester-floater-name {
+  color: #f07a64;
+}
+
+.tester-floater[data-tester="Tasopatso"] {
+  border-color: rgba(114, 214, 179, 0.65);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.65), 0 0 16px rgba(114, 214, 179, 0.24);
+}
+
+.tester-floater[data-tester="Tasopatso"] .tester-floater-name {
+  color: #72d6b3;
 }
 
 .origin-grid {
