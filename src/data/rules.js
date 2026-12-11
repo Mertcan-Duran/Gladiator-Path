@@ -76,6 +76,7 @@ export const ARENA_RULES = {
   emperor_games: {
     id: 'emperor_games',
     icon: '🏆',
+    coinMult: 1.35,
     en: {
       name: 'Crowd’s Spectacle',
       shortDesc: 'Starts at 65 Favor, 1.5× Favor gain, +35% Coin.',
@@ -115,23 +116,89 @@ export const ARENA_RULES = {
       detail: 'Kapılardan vahşi arena hayvanları fırlar: sıçrayarak kanatan ağır Numidya Aslanları ve sürü halinde güçlenen hızlı Savaş Tazılarıyla yüzleş!',
     },
   },
+  solo_handicap: {
+    id: 'solo_handicap',
+    icon: '👤',
+    maxDeploy: 1,
+    coinMult: 1.25,
+    fameBonus: 6,
+    en: {
+      name: 'Lone Champion (1 vs 2)',
+      shortDesc: 'Max 1 gladiator deployed vs 2 weaker foes (+25% Coin, +6 Gloria).',
+      detail: 'Arena decree: you may send at most 1 champion onto the sand against 2 lighter, weaker opponents! Winning pays +25% Coin & +6 Gloria.',
+    },
+    tr: {
+      name: 'Tek Kişilik Meydan Okuma (1 vs 2)',
+      shortDesc: 'En fazla 1 gladyatör sokabilirsin; karşında 2 zayıf rakip çıkar (+%25 Coin, +6 Şan).',
+      detail: 'Arena fermanı: kuma en fazla 1 şampiyon çıkarabilirsin, karşında ise 2 daha zayıf rakip olacak! Kazanırsan +%25 Coin ve +6 Şan alırsın.',
+    },
+  },
+  outnumbered_duel: {
+    id: 'outnumbered_duel',
+    icon: '⚖️',
+    maxDeploy: 2,
+    coinMult: 1.25,
+    fameBonus: 5,
+    en: {
+      name: 'Outnumbered (Max 2 vs 3)',
+      shortDesc: 'Max 2 gladiators deployed vs 3 lighter foes (+25% Coin, +5 Gloria).',
+      detail: 'Arena decree: deploy at most 2 fighters against a 3-man squad of weaker enemies! Winning pays +25% Coin & +5 Gloria.',
+    },
+    tr: {
+      name: 'Sayıca Az (Maks 2 vs 3)',
+      shortDesc: 'En fazla 2 gladyatör sokabilirsin; karşında 3 daha zayıf rakip çıkar (+%25 Coin, +5 Şan).',
+      detail: 'Arena fermanı: en fazla 2 gladyatörle 3 kişilik daha zayıf bir düşman takımına karşı savaş! Zafer +%25 Coin ve +5 Şan kazandırır.',
+    },
+  },
+  titan_hunt: {
+    id: 'titan_hunt',
+    icon: '🗿',
+    maxDeploy: 3,
+    coinMult: 1.20,
+    fameBonus: 6,
+    en: {
+      name: 'Hunt the Colossus (Max 3 vs 1)',
+      shortDesc: 'Up to 3 gladiators surround 1 towering arena champion (+20% Coin, +6 Gloria).',
+      detail: 'A single towering Arena Colossus challenges up to 3 of your fighters at once! Surround and break the giant for +20% Coin & +6 Gloria.',
+    },
+    tr: {
+      name: 'Dev Avı (Maks 3 vs 1)',
+      shortDesc: 'En fazla 3 gladyatörle tek bir dev şampiyonu kuşatıp devirin (+%20 Coin, +6 Şan).',
+      detail: 'Tek bir devasa Arena Şampiyonu en fazla 3 gladyatörüne birden meydan okuyor! Devi kuşatıp devirirsen +%20 Coin ve +6 Şan kazanırsın.',
+    },
+  },
 };
 
 export const RULE_IDS = Object.keys(ARENA_RULES);
 
-export function pickRandomRule(nodeType = 'arena', tier = 1) {
+export function pickRandomRule(nodeType = 'arena', tier = 1, excludeIds = []) {
+  const excluded = new Set(excludeIds || []);
+  let pool;
   if (nodeType === 'boss') {
-    const bossPool = ['emperor_games', 'no_mercy_ring', 'blood_sand', 'trap_pit'];
-    return bossPool[Math.floor(Math.random() * bossPool.length)];
+    pool = ['emperor_games', 'no_mercy_ring', 'blood_sand', 'trap_pit'];
+  } else if (nodeType === 'midboss') {
+    pool = ['emperor_games', 'blood_sand', 'no_mercy_ring', 'trap_pit', 'heavy_mist'];
+  } else if (nodeType === 'elite') {
+    pool = ['chained_pairs', 'blood_sand', 'no_mercy_ring', 'heavy_mist', 'emperor_games', 'trap_pit', 'bestiarii', 'outnumbered_duel'];
+  } else {
+    pool = tier <= 1
+      ? ['solo_handicap', 'outnumbered_duel', 'titan_hunt', 'chained_pairs', 'duel_gauntlet', 'blood_sand', 'emperor_games', 'trap_pit', 'bestiarii']
+      : RULE_IDS;
   }
-  const pool = tier <= 1
-    ? ['chained_pairs', 'duel_gauntlet', 'blood_sand', 'emperor_games', 'trap_pit', 'bestiarii']
-    : RULE_IDS;
-  return pool[Math.floor(Math.random() * pool.length)];
+  const filtered = pool.filter((id) => !excluded.has(id));
+  const finalPool = filtered.length ? filtered : pool;
+  return finalPool[Math.floor(Math.random() * finalPool.length)];
 }
 
 export function getRuleLoc(ruleId, lang = 'en') {
   const r = ARENA_RULES[ruleId] || ARENA_RULES.emperor_games;
   const loc = r[lang === 'tr' ? 'tr' : 'en'] || r.en;
-  return { id: r.id, icon: r.icon, ...loc };
+  return {
+    id: r.id,
+    icon: r.icon,
+    maxDeploy: r.maxDeploy ?? null,
+    coinMult: r.coinMult ?? 1,
+    fameBonus: r.fameBonus ?? 0,
+    ...loc,
+  };
 }

@@ -85,7 +85,7 @@ export const ENEMY_SCHOOLS = [
 export const BOSS_ENCOUNTERS = {
   midBoss: {
     schoolName: 'Bellator’s Slaughterhouse',
-    subtitle: 'Tier IV Arena Champion',
+    subtitle: 'Stage V Arena Champion',
     doctrine: 'Gaius "The Butcher" Bellator leads two pit hounds. Focus him down or kite his cleave!',
     bannerColor: '#9e1b1b',
     boss: {
@@ -95,14 +95,14 @@ export const BOSS_ENCOUNTERS = {
       traits: ['bloodthirsty', 'arrogant'],
       weapon: 'heavy_axe',
       armor: 'heavy',
-      rarity: 'masterwork',
-      statBoost: 4,
-      hpMult: 1.55,
+      rarity: 'tempered',
+      statBoost: 2,
+      hpMult: 1.32,
       isBoss: true,
     },
     escorts: [
-      { traits: ['aggressive', 'loyal'], weapon: 'dual_sicae', armor: 'light', rarity: 'tempered' },
-      { traits: ['cautious', 'tactical'], weapon: 'trident_net', armor: 'light', rarity: 'tempered' },
+      { traits: ['aggressive', 'loyal'], weapon: 'dual_sicae', armor: 'light', rarity: 'common', hpMult: 0.82 },
+      { traits: ['cautious', 'tactical'], weapon: 'trident_net', armor: 'light', rarity: 'common', hpMult: 0.82 },
     ],
   },
   finalBoss: {

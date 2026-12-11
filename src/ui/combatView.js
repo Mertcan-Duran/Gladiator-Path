@@ -41,15 +41,77 @@ function buildEnemyTeam(node) {
   }
   if (node.isMidBoss) {
     const cfg = BOSS_ENCOUNTERS.midBoss;
-    const boss = createGladiator({ ...cfg.boss, tier: 4, tunicColor: '#8c1b1b' });
-    const escorts = cfg.escorts.map((e) => createGladiator({ ...e, tier: 4, tunicColor: '#591a1a' }));
+    const boss = createGladiator({ ...cfg.boss, tier: 3, tunicColor: '#8c1b1b' });
+    const escorts = cfg.escorts.map((e) => createGladiator({ ...e, tier: 3, tunicColor: '#591a1a' }));
     return { school: { name: cfg.schoolName, subtitle: cfg.subtitle, doctrine: cfg.doctrine, bannerColor: cfg.bannerColor }, team: [boss, ...escorts], isBoss: true, isFinalBoss: false };
   }
 
   const baseSchool = ENEMY_SCHOOLS.find((s) => s.id === node.schoolId) || ENEMY_SCHOOLS[0];
   const school = getSchoolLoc(baseSchool);
   const isElite = node.type === 'elite';
-  const scaledTier = Math.max(1, Math.round(tier * 0.72) + (isElite ? 1 : 0));
+
+  // Asymmetric match rules with balanced enemy rosters
+  if (node.ruleId === 'solo_handicap') {
+    const weakTier = Math.max(1, Math.round(tier * 0.55));
+    const rarity = tier >= 8 ? 'tempered' : 'common';
+    const team = [0, 1].map((i) => createGladiator({
+      tier: weakTier,
+      traitBias: baseSchool.traitBias,
+      weapon: baseSchool.weapons[i % baseSchool.weapons.length],
+      armor: i % 2 === 0 ? 'light' : 'medium',
+      rarity,
+      statBoost: -2,
+      hpMult: 0.64,
+      tunicColor: baseSchool.bannerColor,
+    }));
+    return { school, team, isBoss: false, isFinalBoss: false };
+  }
+
+  if (node.ruleId === 'outnumbered_duel') {
+    const lightTier = Math.max(1, Math.round(tier * 0.6));
+    const rarity = tier >= 7 ? 'tempered' : 'common';
+    const team = [0, 1, 2].map((i) => createGladiator({
+      tier: lightTier,
+      traitBias: baseSchool.traitBias,
+      weapon: baseSchool.weapons[i % baseSchool.weapons.length],
+      armor: i === 0 ? (baseSchool.armors[0] || 'medium') : 'light',
+      rarity,
+      statBoost: isElite ? 0 : -1,
+      hpMult: isElite ? 0.78 : 0.72,
+      tunicColor: baseSchool.bannerColor,
+    }));
+    return { school, team, isBoss: false, isFinalBoss: false };
+  }
+
+  if (node.ruleId === 'titan_hunt') {
+    const titanTier = Math.max(1, Math.round(tier * 0.78));
+    const rarity = tier >= 6 ? 'masterwork' : tier >= 3 ? 'tempered' : 'common';
+    const titanWeapons = ['heavy_axe', 'gladius', 'spear'];
+    const titan = createGladiator({
+      tier: titanTier,
+      traitBias: ['brave', 'bloodthirsty', 'aggressive'],
+      weapon: titanWeapons[Math.floor(Math.random() * titanWeapons.length)],
+      armor: 'heavy',
+      rarity,
+      statBoost: Math.min(3, Math.floor(tier / 3) + 1),
+      hpMult: Number((1.75 + Math.min(0.4, tier * 0.035)).toFixed(2)),
+      tunicColor: baseSchool.bannerColor,
+      isBoss: true,
+    });
+    return { school, team: [titan], isBoss: false, isFinalBoss: false };
+  }
+
+  // Stage-proportional scaling for Elites and standard Arenas
+  const scaledTier = isElite
+    ? Math.max(1, Math.round(tier * 0.62) + (tier >= 8 ? 1 : 0))
+    : Math.max(1, Math.round(tier * 0.65));
+  const statBoost = isElite ? (tier <= 3 ? 0 : tier <= 6 ? 1 : 2) : 0;
+  const hpMult = isElite
+    ? Number((0.98 + Math.min(0.22, tier * 0.018)).toFixed(2))
+    : (tier <= 2 ? 0.88 : tier <= 5 ? 0.94 : 0.98);
+  const rarity = isElite
+    ? (tier >= 8 ? 'masterwork' : tier >= 5 ? 'tempered' : 'common')
+    : (tier >= 9 ? 'masterwork' : tier >= 5 ? 'tempered' : 'common');
 
   if (node.ruleId === 'bestiarii') {
     const team = [
@@ -58,28 +120,32 @@ function buildEnemyTeam(node) {
         traitBias: baseSchool.traitBias,
         weapon: baseSchool.weapons[0] === 'spear' ? 'spear' : 'trident_net',
         armor: baseSchool.armors[0] || 'medium',
-        statBoost: isElite ? 1 : 0,
-        hpMult: 0.95,
+        rarity,
+        statBoost,
+        hpMult: Math.min(1.04, hpMult),
         tunicColor: baseSchool.bannerColor,
       }),
       createBeast('arena_lion', scaledTier),
       createBeast('war_hound', scaledTier),
     ];
-    if (isElite || tier >= 6) {
+    if ((isElite && tier >= 6) || tier >= 8) {
       team.push(createGladiator({
         tier: scaledTier,
         traitBias: baseSchool.traitBias,
         weapon: baseSchool.weapons[1 % baseSchool.weapons.length] || 'gladius',
         armor: baseSchool.armors[1 % baseSchool.armors.length] || 'medium',
-        statBoost: isElite ? 1 : 0,
-        hpMult: 0.95,
+        rarity,
+        statBoost,
+        hpMult: Math.min(1.02, hpMult),
         tunicColor: baseSchool.bannerColor,
       }));
     }
     return { school, team, isBoss: false, isFinalBoss: false };
   }
 
-  const count = Math.min(4, Math.max(2, Math.floor((tier + 2) / 3) + (isElite ? 1 : 0)));
+  const count = isElite
+    ? (tier <= 4 ? 2 : tier <= 8 ? 3 : 4)
+    : (tier <= 2 ? 2 : tier <= 7 ? 3 : 4);
   const team = [];
   for (let i = 0; i < count; i++) {
     team.push(createGladiator({
@@ -87,8 +153,9 @@ function buildEnemyTeam(node) {
       traitBias: baseSchool.traitBias,
       weapon: baseSchool.weapons[i % baseSchool.weapons.length],
       armor: baseSchool.armors[i % baseSchool.armors.length],
-      statBoost: isElite ? 2 : 0,
-      hpMult: isElite ? 1.15 : 0.96,
+      rarity,
+      statBoost,
+      hpMult,
       tunicColor: baseSchool.bannerColor,
     }));
   }
@@ -106,7 +173,13 @@ export function renderCombatView(root, state, node, actions) {
     return;
   }
 
-  let deployedIds = aliveRoster.map((g) => g.id);
+  const maxDeploy = ruleLoc.maxDeploy || null;
+  let deployedIds = maxDeploy
+    ? [...aliveRoster]
+      .sort((a, b) => (b.hp / b.maxHp) - (a.hp / a.maxHp) || b.maxHp - a.maxHp)
+      .slice(0, maxDeploy)
+      .map((g) => g.id)
+    : aliveRoster.map((g) => g.id);
   const matchContracts = pickMatchContracts(node);
   let selectedContractId = matchContracts[0]?.id || null;
 
@@ -156,14 +229,16 @@ export function renderCombatView(root, state, node, actions) {
 
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
           <div class="panel" style="padding:12px">
-            <h4 style="margin-bottom:8px">${t('selectSquad', { count: deployedIds.length })}</h4>
+            <h4 style="margin-bottom:6px">${maxDeploy ? t('selectSquadCap', { count: deployedIds.length, max: maxDeploy }) : t('selectSquad', { count: deployedIds.length })}</h4>
+            ${maxDeploy ? `<div class="badge badge-warn" style="margin-bottom:8px;display:inline-block;font-size:0.72rem">${t('deployCapNotice', { max: maxDeploy })}</div>` : ''}
             <div style="display:flex;flex-direction:column;gap:6px">
               ${aliveRoster.map((g) => {
                 const checked = deployedIds.includes(g.id);
+                const disabledByCap = Boolean(maxDeploy && !checked && deployedIds.length >= maxDeploy);
                 return `
-                  <label class="panel" style="padding:8px;display:flex;justify-content:space-between;align-items:center;cursor:pointer;border-color:${checked ? 'var(--gold)' : 'var(--border-dim)'}">
+                  <label class="panel" style="padding:8px;display:flex;justify-content:space-between;align-items:center;cursor:${disabledByCap ? 'not-allowed' : 'pointer'};opacity:${disabledByCap ? '0.52' : '1'};border-color:${checked ? 'var(--gold)' : 'var(--border-dim)'}">
                     <span style="display:flex;align-items:center;gap:8px">
-                      <input type="checkbox" class="deploy-chk" value="${g.id}" ${checked ? 'checked' : ''} />
+                      <input type="checkbox" class="deploy-chk" value="${g.id}" ${checked ? 'checked' : ''} ${disabledByCap ? 'disabled' : ''} />
                       <img class="pixel-portrait" src="${getGladiatorSpriteUrl(g.weapon.archetype, g.isBoss)}" width="34" height="34" alt="" />
                       <span>
                         <strong>${g.name}</strong> <span class="muted" data-tip="class_${g.weapon.archetype}" style="font-size:0.75rem">(${g.weapon.classLabel})</span>
@@ -217,13 +292,16 @@ export function renderCombatView(root, state, node, actions) {
 
     root.querySelectorAll('.deploy-chk').forEach((chk) => {
       chk.addEventListener('change', () => {
-        deployedIds = [...root.querySelectorAll('.deploy-chk:checked')].map((el) => el.value);
-        root.querySelector('#btn-enter-sand').disabled = deployedIds.length === 0;
+        const checkedNow = [...root.querySelectorAll('.deploy-chk:checked')].map((el) => el.value);
+        deployedIds = maxDeploy ? checkedNow.slice(0, maxDeploy) : checkedNow;
+        renderBriefing();
       });
     });
 
     root.querySelector('#btn-enter-sand')?.addEventListener('click', () => {
-      const selectedTeam = aliveRoster.filter((g) => deployedIds.includes(g.id));
+      const selectedTeam = aliveRoster
+        .filter((g) => deployedIds.includes(g.id))
+        .slice(0, maxDeploy || aliveRoster.length);
       if (!selectedTeam.length) return;
       const chosenContract = matchContracts.find((c) => c.id === selectedContractId) || null;
       startLiveBattle(root, state, node, selectedTeam, encounter, actions, chosenContract);
@@ -729,9 +807,10 @@ function showAftermathModal(sim, state, node, actions, polliceNote, polliceDecis
   const contractDone = won && sim.contract ? evaluateContract(sim.contract, sim, polliceDecision) : false;
 
   if (won) {
+    const ruleReward = getRuleLoc(sim.ruleId, getLang());
     goldEarned = (node.type === 'boss' ? 300 : node.type === 'elite' ? 140 : 75) + tier * 16 + sim.stats.bonusGold;
-    if (sim.ruleId === 'emperor_games') goldEarned = Math.round(goldEarned * 1.35);
-    fameEarned = (node.type === 'boss' ? 50 : node.type === 'elite' ? 18 : 10) + Math.floor(sim.crowdFavor / 15);
+    if (ruleReward.coinMult > 1) goldEarned = Math.round(goldEarned * ruleReward.coinMult);
+    fameEarned = (node.type === 'boss' ? 50 : node.type === 'elite' ? 18 : 10) + Math.floor(sim.crowdFavor / 15) + (ruleReward.fameBonus || 0);
     if (contractDone) {
       goldEarned += sim.contract.gold;
       fameEarned += sim.contract.fame;

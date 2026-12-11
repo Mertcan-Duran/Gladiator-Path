@@ -1,6 +1,7 @@
 /**
- * Inscryption-style 9-tier branching DAG campaign map generator.
- * Guarantees forward connectivity, strategic route identity, and clean layout.
+ * Structured, player-friendly 12-stage branching DAG campaign map generator.
+ * Guarantees early growth/support nodes, no early-game Elite spikes (Elites start at Stage 4+),
+ * distinct match rules per tier, and reliable 2-choice forward paths without crossings.
  */
 import { ENEMY_SCHOOLS, BOSS_ENCOUNTERS } from '../data/names.js';
 import { pickRandomRule } from '../data/rules.js';
@@ -8,7 +9,7 @@ import { pickRandomRule } from '../data/rules.js';
 export const NODE_META = {
   start: { icon: '🏛️', label: 'Ludus Gate', desc: 'Your gladiator school departs along the Appian Way.' },
   arena: { icon: '⚔️', label: 'Arena Bout', desc: 'Standard sand match against a rival Ludus. Earns Coin & Gloria.' },
-  elite: { icon: '💀', label: 'Elite Pit', desc: 'Deadly champions with tempered/masterwork spoils and high Gloria.' },
+  elite: { icon: '💀', label: 'Elite Pit', desc: 'Stage-scaled champions with tempered/masterwork spoils and high Gloria.' },
   market: { icon: '⚖️', label: 'Forum Market', desc: 'Buy weapons, armor, and food rations, or sell loot.' },
   blacksmith: { icon: '⚒️', label: 'Faber Forge', desc: 'Temper and upgrade existing weapons and armor (+1 to +3).' },
   medicus: { icon: '♨️', label: 'Roman Bathhouse', desc: 'Free mineral soak, discounted surgery, and Asclepius blessings.' },
@@ -19,8 +20,27 @@ export const NODE_META = {
   boss: { icon: '👑', label: 'Colosseum Finals', desc: 'Face Spiculus Invictus before the Emperor for ultimate victory.' },
 };
 
-function pickWeighted(pool) {
+function pickOne(pool) {
   return pool[Math.floor(Math.random() * pool.length)];
+}
+
+function buildTierBlueprint(t) {
+  switch (t) {
+    case 0: return ['start'];
+    case 1: return ['arena', 'market', 'training'];
+    case 2: return ['arena', 'recruit', pickOne(['blacksmith', 'training']), pickOne(['medicus', 'event'])];
+    case 3: return ['arena', 'blacksmith', 'medicus'];
+    case 4: return ['elite', 'arena', pickOne(['market', 'gamble']), pickOne(['recruit', 'training'])];
+    case 5: return ['midboss', 'arena', 'medicus'];
+    case 6: return ['arena', 'medicus', 'market', pickOne(['event', 'gamble'])];
+    case 7: return ['elite', 'blacksmith', pickOne(['arena', 'training'])];
+    case 8: return ['arena', pickOne(['recruit', 'training']), 'medicus', pickOne(['market', 'event'])];
+    case 9: return ['elite', 'arena', pickOne(['blacksmith', 'gamble'])];
+    case 10: return ['elite', 'arena', 'medicus', pickOne(['training', 'market'])];
+    case 11: return ['blacksmith', 'medicus', 'market'];
+    case 12: return ['boss'];
+    default: return ['arena', 'market', 'medicus'];
+  }
 }
 
 export function generateCampaignMap() {
@@ -33,25 +53,28 @@ export function generateCampaignMap() {
   const ySpan = 1240;
 
   for (let t = 0; t < totalTiers; t++) {
-    let count = 3;
-    if (t === 0 || t === 12) count = 1;
-    else if (t === 2 || t === 4 || t === 6 || t === 8 || t === 10) count = 4;
-
+    const laneTypes = buildTierBlueprint(t);
+    const count = laneTypes.length;
     const tierNodes = [];
     const y = Math.round(yBottom - (t / (totalTiers - 1)) * ySpan);
+    const usedRulesThisTier = [];
+    const usedSchoolsThisTier = new Set();
+
+    const arenaDanger = t <= 2 ? 1 : t <= 5 ? 2 : t <= 8 ? 3 : 4;
 
     for (let lane = 0; lane < count; lane++) {
       const x = count === 1
         ? 310
         : Math.round(115 + (lane / (count - 1)) * 390);
 
-      let type = 'arena';
+      const rawType = laneTypes[lane];
+      let type = rawType === 'midboss' ? 'elite' : rawType;
       let title = 'Provincial Arena';
       let subtitle = '';
-      let danger = Math.min(5, Math.max(1, Math.ceil(t / 2.5)));
+      let danger = 0;
       let rewardHint = '+Coin, +Gloria';
       let school = null;
-      let isMidBoss = false;
+      let isMidBoss = rawType === 'midboss';
 
       if (t === 0) {
         type = 'start';
@@ -59,72 +82,45 @@ export function generateCampaignMap() {
         subtitle = 'Journey Begins';
         danger = 0;
         rewardHint = 'Choose your opening path';
-      } else if (t === 12) {
-        type = 'boss';
+      } else if (type === 'boss') {
         title = 'Flavian Colosseum';
         subtitle = BOSS_ENCOUNTERS.finalBoss.subtitle;
         danger = 5;
         rewardHint = 'Imperial Triumph';
         school = BOSS_ENCOUNTERS.finalBoss;
-      } else if (t === 5 && lane === 0) {
-        type = 'elite';
+      } else if (isMidBoss) {
         title = 'Bellator’s Pit';
-        subtitle = 'Tier V Champion';
-        danger = 4;
-        rewardHint = 'Masterwork Gear + 160 Coin';
+        subtitle = 'Stage V Champion';
+        danger = 3;
+        rewardHint = 'Rare Gear + 160 Coin';
         school = BOSS_ENCOUNTERS.midBoss;
-        isMidBoss = true;
       } else {
-        // Strategic lane differentiation:
-        // Upper lanes trend deadlier/richer; middle mixed; lower safer/support
-        const upperPool = ['arena', 'elite', 'blacksmith', 'gamble', 'arena'];
-        const midPool = ['arena', 'event', 'market', 'recruit', 'training', 'arena'];
-        const lowerPool = ['medicus', 'market', 'training', 'event', 'recruit', 'arena'];
-
-        if (t === 1) {
-          type = lane === 0 ? 'arena' : lane === 1 ? 'market' : 'training';
-        } else if (t === 2 && lane === 2) {
-          type = 'recruit';
-        } else if (t === 9 && lane === 0) {
-          type = 'elite';
-        } else if (t === 11) {
-          // Pre-boss preparation tier
-          type = lane === 0 ? 'blacksmith' : lane === 1 ? 'medicus' : 'market';
-        } else if (lane === 0) {
-          type = pickWeighted(upperPool);
-        } else if (lane === count - 1) {
-          type = pickWeighted(lowerPool);
-        } else {
-          type = pickWeighted(midPool);
-        }
-
         const meta = NODE_META[type];
         title = meta.label;
         subtitle = `Stage ${t}`;
         if (type === 'arena' || type === 'elite') {
-          school = ENEMY_SCHOOLS[Math.floor(Math.random() * ENEMY_SCHOOLS.length)];
+          const availSchools = ENEMY_SCHOOLS.filter((s) => !usedSchoolsThisTier.has(s.id));
+          const pool = availSchools.length ? availSchools : ENEMY_SCHOOLS;
+          school = pool[Math.floor(Math.random() * pool.length)];
+          usedSchoolsThisTier.add(school.id);
           title = type === 'elite' ? `Elite: ${school.name}` : school.name;
           subtitle = school.subtitle;
-          danger = type === 'elite' ? Math.min(5, Math.ceil(t / 2.5) + 1) : Math.min(4, Math.ceil(t / 2.5));
+          danger = type === 'elite' ? Math.min(5, arenaDanger + 1) : arenaDanger;
           rewardHint = type === 'elite' ? 'High Coin + Rare Gear' : 'Coin + EXP + Gloria';
         } else if (type === 'market') {
           rewardHint = 'Gear & Rations';
-          danger = 0;
         } else if (type === 'blacksmith') {
           rewardHint = 'Upgrade Weapons/Armor';
-          danger = 0;
         } else if (type === 'medicus') {
           rewardHint = 'Free Soak & Surgery';
-          danger = 0;
         } else if (type === 'recruit') {
           rewardHint = 'Hire New Gladiators';
-          danger = 0;
         } else if (type === 'training') {
           rewardHint = 'Squad Attribute Drills';
           danger = 1;
         } else if (type === 'gamble') {
           rewardHint = 'High-Risk Coin';
-          danger = 2;
+          danger = 1;
         } else {
           rewardHint = 'Mystery Encounter';
           danger = 1;
@@ -133,6 +129,12 @@ export function generateCampaignMap() {
 
       const id = `n_${t}_${lane}`;
       const isBattle = type === 'arena' || type === 'elite' || type === 'boss';
+      let ruleId = null;
+      if (isBattle) {
+        ruleId = pickRandomRule(isMidBoss ? 'midboss' : type, t, usedRulesThisTier);
+        usedRulesThisTier.push(ruleId);
+      }
+
       const node = {
         id,
         tier: t,
@@ -145,7 +147,7 @@ export function generateCampaignMap() {
         danger,
         rewardHint,
         schoolId: school?.id || null,
-        ruleId: isBattle ? pickRandomRule(type, t) : null,
+        ruleId,
         isMidBoss,
         nextIds: [],
         visited: t === 0,
@@ -157,7 +159,7 @@ export function generateCampaignMap() {
     tiers.push(tierNodes);
   }
 
-  // Connect tiers cleanly without spaghetti crossings
+  // Connect tiers with guaranteed 2-choice forward branching and zero spaghetti crossings
   for (let t = 0; t < totalTiers - 1; t++) {
     const cur = tiers[t];
     const nxt = tiers[t + 1];
@@ -166,24 +168,29 @@ export function generateCampaignMap() {
     for (let i = 0; i < cur.length; i++) {
       const node = cur[i];
       if (cur.length === 1) {
-        // Start connects to all tier 1 nodes
         nxt.forEach((m) => {
           node.nextIds.push(m.id);
           inDegree.set(m.id, (inDegree.get(m.id) || 0) + 1);
         });
       } else if (nxt.length === 1) {
-        // Pre-boss tier all converges to Boss
         node.nextIds.push(nxt[0].id);
         inDegree.set(nxt[0].id, (inDegree.get(nxt[0].id) || 0) + 1);
       } else {
-        // Map normalized lane position to 1-2 nearest forward neighbors
         const ratio = i / Math.max(1, cur.length - 1);
         const targetFloat = ratio * (nxt.length - 1);
-        const primary = Math.round(targetFloat);
-        const candidates = [primary];
-        if (primary + 1 < nxt.length && Math.random() < 0.55) candidates.push(primary + 1);
-        if (primary - 1 >= 0 && Math.random() < 0.45) candidates.push(primary - 1);
-
+        const lo = Math.floor(targetFloat);
+        const hi = Math.ceil(targetFloat);
+        const candidates = [];
+        if (lo !== hi) {
+          candidates.push(lo, hi);
+        } else {
+          candidates.push(lo);
+          if (lo + 1 < nxt.length && (lo === 0 || i < cur.length - 1)) {
+            candidates.push(lo + 1);
+          } else if (lo - 1 >= 0) {
+            candidates.push(lo - 1);
+          }
+        }
         candidates.forEach((idx) => {
           const targetId = nxt[idx].id;
           if (!node.nextIds.includes(targetId)) {
